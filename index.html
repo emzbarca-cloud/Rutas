@@ -33,20 +33,27 @@ li small{display:block;margin-bottom:6px}
 .pin.edit{background:var(--sun);color:#000}
 pre{white-space:pre;overflow:auto;font-size:13px}
 @media(min-width:800px){#panel{left:auto;top:64px;width:380px;max-height:none}}
+#here{position:fixed;z-index:1000;right:8px;bottom:90px;width:48px;font-size:22px}
+table{border-collapse:collapse;font-size:13px;white-space:nowrap}td,th{border:1px solid var(--line);padding:4px}
+.wrap{overflow:auto}li input,li select{width:100%;margin-bottom:4px}#manual[hidden]{display:none}
 </style>
 </head>
 <body>
 <div id="map"></div>
+<button id="here" aria-label="Ir a mi ubicación">◎</button>
 <div id="top"><p id="msg" role="status">Agrega una parada y toca «Colocar pin».</p><button class="main" id="menu" aria-expanded="false" aria-controls="panel">☰ Menú</button></div>
 <div class="row" id="editBar" hidden><button class="main" id="save">Guardar ubicación</button><button id="cancel">Cancelar</button></div>
 <main id="panel" hidden>
-<div class="row"><input id="name" placeholder="Nombre de la parada" aria-label="Nombre de la parada"><button class="main" id="add">Agregar parada</button></div>
-<div class="row"><input id="q" placeholder="Buscar calle, colonia o lugar" aria-label="Buscar"><button id="search">Buscar</button></div>
+<div class="row"><input id="name" placeholder="Nombre de la parada" aria-label="Nombre de la parada"><button class="main" id="add">Agregar parada</button><button id="coordBtn">Ingresar coordenadas</button></div>
+<div class="row" id="manual" hidden><input id="lat" inputmode="text" placeholder="Latitud" aria-label="Latitud"><input id="lng" inputmode="text" placeholder="Longitud" aria-label="Longitud"><button class="main" id="place">Colocar pin</button><button id="gps">Obtener ubicación GPS</button><button id="hide">Ocultar</button></div>
+<div class="row"><input id="q" placeholder="Parada, coordenadas o calle" aria-label="Buscar"><button id="search">Buscar</button></div>
 <div id="results" class="row"></div>
+<div class="row"><button id="pins">Ocultar pines</button><button id="fit">Ver todas</button><label><input type="checkbox" id="fromMe" style="min-height:0"> Salir desde mi ubicación</label></div>
 <div class="row"><label>Ida: llegar a las <input type="time" id="tIda"></label><button class="main" id="ida">Ver ida</button></div>
 <div class="row"><label>Regreso: llegar a las <input type="time" id="tVuelta"></label><button class="main" id="vuelta">Ver regreso</button></div>
 <div class="row"><label>Minutos de espera por parada <input type="number" id="wait" min="0" max="60" inputmode="numeric" style="width:5em"></label><button id="matrix">Tiempos entre paradas</button></div>
 <p id="summary"></p>
+<div class="wrap" id="detail"></div>
 <ol id="list"></ol>
 <pre id="table"></pre>
 <details>
@@ -82,10 +89,11 @@ function setBase(){
 }
 const cluster=L.markerClusterGroup({disableClusteringAtZoom:16,maxClusterRadius:40}).addTo(map);
 const lines=L.layerGroup().addTo(map);
-const icon=(n,edit)=>L.divIcon({className:'',html:`<div class="pin${edit?' edit':''}" style="width:32px;height:32px">${n}</div>`,iconSize:[32,32],iconAnchor:[16,16]});
+const CATS={Otro:'#0b6e4f',Huerta:'#3f7d20',Parcela:'#8a6d1d',Domicilio:'#1d5fa8',Bodega:'#6b4a9c','Punto de reunión':'#b23a6b'};
+const icon=(n,edit,cat)=>L.divIcon({className:'',html:`<div class="pin${edit?' edit':''}" style="width:32px;height:32px;${edit?'':'background:'+(CATS[cat]||CATS.Otro)}">${n}</div>`,iconSize:[32,32],iconAnchor:[16,16]});
 let editing=null,draft=null;
 
-function clearRoute(){lines.clearLayers();$('summary').textContent='';$('table').textContent=''}
+function clearRoute(){lines.clearLayers();$('summary').textContent='';$('detail').replaceChildren();$('table').textContent=''}
 function menu(open){$('panel').hidden=!open;$('menu').setAttribute('aria-expanded',open)}
 $('menu').onclick=()=>menu($('panel').hidden);
 function stopEdit(){if(draft)draft.remove();draft=editing=null;$('editBar').hidden=true;render()}
@@ -107,17 +115,27 @@ function el(tag,text){const e=document.createElement(tag);e.textContent=text;ret
 function render(){
   cluster.clearLayers();$('list').replaceChildren();
   data.stops.forEach((s,i)=>{
-    if(s.lat!==null&&s!==editing)cluster.addLayer(L.marker([s.lat,s.lng],{icon:icon(i+1)}).bindPopup(el('b',s.name)));
+    if(s.lat!==null&&s!==editing)cluster.addLayer(L.marker([s.lat,s.lng],{icon:icon(i+1,false,s.cat)}).bindPopup(el('b',`${s.name} (${s.cat||'Otro'})`)));
     const li=document.createElement('li'),row=el('div','');row.className='row';
     li.append(el('b',`${i+1}. ${s.name}`),el('small',s.lat===null?'Sin ubicación':`${s.lat.toFixed(6)}, ${s.lng.toFixed(6)}${s.ref?'. '+s.ref:''}`));
     row.append(button(s.lat===null?'Colocar pin':'Mover pin',()=>startEdit(s)));
-    if(i>0)row.append(button('Subir',()=>{stopEdit();[data.stops[i-1],data.stops[i]]=[s,data.stops[i-1]];clearRoute();persist();render()}));
+    const det=document.createElement('details');det.append(el('summary','Detalles'));
+    const field=(k,label,type)=>{const f=document.createElement(k==='cat'?'select':'input');
+      if(k==='cat')for(const c in CATS)f.append(el('option',c));else{f.type=type||'text';f.placeholder=label}
+      f.setAttribute('aria-label',label);f.value=s[k]||(k==='cat'?'Otro':'');
+      f.onchange=()=>{const v=f.value.trim();if(k==='name'&&!v){f.value=s.name;return}s[k]=v;s.updated=new Date().toISOString();if(persist()){say('Cambio guardado.')}if(k==='cat'||k==='name'){render();recalc()}};det.append(f)};
+    field('name','Nombre');field('cat','Categoría');field('desc','Descripción');field('notes','Observaciones');field('hints','Referencias para llegar');field('phone','Teléfono de contacto','tel');
+    li.append(det);
+    if(s.lat!==null)row.append(button('Ver en mapa',()=>{menu(false);map.setView([s.lat,s.lng],17)}));
+    const swap=j=>{stopEdit();[data.stops[i],data.stops[j]]=[data.stops[j],s];persist();render();recalc()};
+    if(i<data.stops.length-1)row.append(button('Bajar',()=>swap(i+1)));
+    if(i>0)row.append(button('Subir',()=>{stopEdit();[data.stops[i-1],data.stops[i]]=[s,data.stops[i-1]];persist();render();recalc()}));
     if(data.cfg.geo&&s.lat!==null)row.append(button('Obtener dirección',async()=>{
       try{const r=await geo(`/reverse?format=jsonv2&lat=${s.lat}&lon=${s.lng}`);if(!r.display_name)throw new Error('sin dirección');s.ref=r.display_name;persist();render()}catch(e){say('No se obtuvo la dirección: '+e.message)}
     }));
     row.append(button('Borrar',function(){
       if(this.textContent==='Borrar'){this.textContent='Confirmar borrado';return}
-      stopEdit();data.stops.splice(data.stops.indexOf(s),1);clearRoute();persist();render();
+      stopEdit();data.stops.splice(data.stops.indexOf(s),1);persist();render();recalc();
     }));
     li.append(row);$('list').append(li);
   });
@@ -129,7 +147,7 @@ function get(url){
   if(cache.has(url))return Promise.resolve(cache.get(url));
   const job=queue.then(async()=>{
     const r=await fetch(url,{signal:AbortSignal.timeout(20000)});
-    if(!r.ok)throw new Error('el servidor respondió '+r.status);
+    if(!r.ok){const c=(await r.json().catch(()=>({}))).code;throw new Error(c==='NoRoute'||c==='NoSegment'?'no hay un camino que una esos puntos. Revisa los pines':'el servidor respondió '+r.status)}
     const j=await r.json();cache.set(url,j);return j;
   });
   queue=job.catch(()=>{}).then(()=>new Promise(f=>setTimeout(f,1100)));
@@ -143,27 +161,44 @@ async function osrm(path){const j=await get(trim(data.cfg.osrm)+path);if(j.code!
 const fmt=(m,s)=>`${(m/1000).toFixed(1)} km, ${Math.round(s/60)} min`;
 
 data.times={tIda:'',tVuelta:'',wait:'1',...data.times};
-for(const k of ['tIda','tVuelta','wait']){$(k).value=data.times[k];$(k).onchange=()=>{data.times[k]=$(k).value;clearRoute();persist()}}
+for(const k of ['tIda','tVuelta','wait']){$(k).value=data.times[k];$(k).onchange=()=>{data.times[k]=$(k).value;persist();recalc()}}
 const hhmm=m=>{m=((Math.floor(m)%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
 let asked=0;
-async function show(back){
+let last=null;
+function recalc(){clearRoute();if(last!==null&&located().length>1)show(last,true)}
+async function show(back,quiet){
   const p=located();if(p.length<2)return say('Se necesitan al menos 2 paradas con pin.');
   if(back)p.reverse();
-  clearRoute();const mine=++asked;say('Calculando…');
+  clearRoute();const mine=++asked;last=back;say('Calculando…');
   try{
-    const r=(await osrm(`/route/v1/driving/${coords(p)}?overview=full&geometries=geojson`)).routes[0];
+    let q=p;
+    if($('fromMe').checked){const me=await locate();q=[{name:'Mi ubicación',...me},...p]}
+    const j=await osrm(`/route/v1/driving/${coords(q)}?overview=full&geometries=geojson`),r=j.routes[0];
     if(mine!==asked)return;
     clearRoute();
     L.geoJSON(r.geometry,{style:{color:back?'#b23a6b':'#0b6e4f',weight:5}}).addTo(lines);
-    const wait=Math.max(0,+data.times.wait||0),n=p.length,t=data.times[back?'tVuelta':'tIda'];
+    const wait=Math.max(0,+data.times.wait||0),n=q.length,t=data.times[back?'tVuelta':'tIda'];
     const total=r.duration/60+wait*(n-2);
     $('summary').textContent=`${back?'Regreso':'Ida'}: ${(r.distance/1000).toFixed(1)} km, ${Math.ceil(total)} min con esperas. Sin tráfico en vivo.`;
-    map.fitBounds(L.latLngBounds(p.map(s=>[s.lat,s.lng])),{padding:[30,30]});
-    const miss=data.stops.length-n;
-    let start='Escribe en el menú la hora de llegada para saber cuándo iniciar.';
-    if(t){const [h,m]=t.split(':').map(Number);start=`Inicia la ruta aprox. a las ${hhmm(h*60+m-total)}.`}
+    let start=null;if(t){const [h,m]=t.split(':').map(Number);start=h*60+m-total}
+    const tb=document.createElement('table'),tr=(a,tag)=>{const r=tb.insertRow();a.forEach(v=>r.append(el(tag||'td',v)))};
+    tr(['#','Parada','km','Traslado','Espera','Llegada','Acumulado','Salida'],'th');
+    let cum=0;const moved=[];
+    q.forEach((x,i)=>{
+      const leg=i?r.legs[i-1]:null,w=i&&i<n-1?wait:0;if(leg)cum+=leg.duration/60;
+      const at=v=>start===null?'-':hhmm(start+v);
+      tr([String(i+1),x.name,leg?((leg.distance||0)/1000).toFixed(1):'-',leg?Math.ceil(leg.duration/60)+' min':'-',w+' min',i?at(cum):'-',Math.ceil(cum)+' min',i<n-1?at(cum+w):'-']);
+      cum+=w;
+      const wp=j.waypoints&&j.waypoints[i];
+      if(wp&&wp.distance>25){moved.push(`${x.name} (${Math.round(wp.distance)} m)`);L.polyline([[x.lat,x.lng],[wp.location[1],wp.location[0]]],{color:'#f2b705',dashArray:'4 6'}).addTo(lines)}
+    });
+    $('detail').append(tb);
+    if(moved.length)$('summary').textContent+=` La ruta llega solo al camino más cercano en: ${moved.join(', ')}. El pin no cambió.`;
+    map.fitBounds(L.latLngBounds(q.map(s=>[s.lat,s.lng])),{padding:[30,30]});
+    const miss=data.stops.length-p.length;
+    if(start!==null&&t)start=`Inicia la ruta aprox. a las ${hhmm(start)}.`;else start='Escribe en el menú la hora de llegada para saber cuándo iniciar.';
     say(`${start} ${$('summary').textContent}`+(miss?` Quedaron fuera ${miss} paradas sin pin.`:''));
-    menu(false);
+    if(!quiet)menu(false);
   }catch(e){if(mine===asked){clearRoute();say('No se pudo calcular la ruta: '+e.message)}}
 }
 $('ida').onclick=()=>show(false);
@@ -179,6 +214,11 @@ $('matrix').onclick=async()=>{
 };
 $('search').onclick=async()=>{
   const q=$('q').value.trim();if(!q)return;
+  $('results').replaceChildren();
+  const c=parse(...q.split(/\s*[,;]\s+|\s*;\s*|\s*,\s*(?=-)|\s+/));
+  if(c&&q.split(/[\s,;]+/).length===2){menu(false);map.setView(c,17);L.popup().setLatLng(c).setContent(el('b',c.join(', '))).openOn(map);return}
+  const own=data.stops.filter(x=>x.lat!==null&&x.name.toLowerCase().includes(q.toLowerCase()));
+  if(own.length){$('results').replaceChildren(...own.map(x=>button(x.name,()=>{menu(false);map.setView([x.lat,x.lng],17)})));return say('Paradas guardadas que coinciden.')}
   if(!data.cfg.geo)return say('La búsqueda está desactivada. Actívala en «Configuración y respaldo».');
   try{
     const r=await geo(`/search?format=jsonv2&limit=5&countrycodes=mx&viewbox=-103.55,19.78,-103.38,19.63&q=${encodeURIComponent(q)}`);
@@ -188,13 +228,16 @@ $('search').onclick=async()=>{
 };
 $('add').onclick=()=>{
   const name=$('name').value.trim();if(!name)return say('Escribe el nombre de la parada.');
-  const s={id:Date.now().toString(36),name,lat:null,lng:null};data.stops.push(s);persist();$('name').value='';startEdit(s);
+  if(data.stops.some(x=>x.name.toLowerCase()===name.toLowerCase()))return say('Ya hay una parada con ese nombre.');
+  const now=new Date().toISOString(),s={id:Date.now().toString(36),name,lat:null,lng:null,cat:'Otro',created:now,updated:now};data.stops.push(s);persist();$('name').value='';startEdit(s);
 };
 $('save').onclick=()=>{
   if(!draft)return say('Primero toca el mapa para colocar el pin.');
   const {lat,lng}=draft.getLatLng();
-  Object.assign(editing,{lat:+lat.toFixed(6),lng:+lng.toFixed(6),ref:''});clearRoute();
-  const ok=persist();stopEdit();if(ok)say('Ubicación guardada.');
+  const near=data.stops.find(x=>x!==editing&&x.lat!==null&&map.distance([x.lat,x.lng],[lat,lng])<10);
+  if(near&&dupOk!==editing){dupOk=editing;return say(`Ya existe «${near.name}» a menos de 10 m. Toca Guardar otra vez para confirmar.`)}
+  dupOk=null;Object.assign(editing,{lat:+lat.toFixed(6),lng:+lng.toFixed(6),ref:'',updated:new Date().toISOString()});
+  const ok=persist();stopEdit();if(ok)say('Ubicación guardada.');recalc();
 };
 $('cancel').onclick=()=>{stopEdit();say('Sin cambios.')};
 for(const k of ['tiles','attr','osrm','geo'])$(k).value=data.cfg[k];
@@ -210,10 +253,36 @@ $('imp').onchange=async e=>{
   try{
     const d=JSON.parse(await e.target.files[0].text());
     if(!Array.isArray(d.stops)||!d.stops.every(valid))throw 0;
-    stopEdit();data.stops=d.stops;Object.assign(data.times,d.times);for(const k in data.times)$(k).value=data.times[k];readFailed=false;clearRoute();persist();render();say(`Importadas ${d.stops.length} paradas.`);
+    const ids=new Set();d.stops=d.stops.filter(x=>!ids.has(x.id)&&ids.add(x.id));
+    try{const old=localStorage.getItem(KEY);if(old)localStorage.setItem(KEY+'-antes',old)}catch{}
+    stopEdit();data.stops=d.stops;Object.assign(data.times,d.times);for(const k in data.times)$(k).value=data.times[k];readFailed=false;last=null;clearRoute();persist();render();say(`Importadas ${d.stops.length} paradas.`);
   }catch{say('Ese archivo no es un respaldo válido.')}
   e.target.value='';
 };
+let dupOk=null,meLayer=L.layerGroup().addTo(map);
+function parse(a,b){const n=v=>/^-?\d+([.,]\d+)?$/.test(v||'')?+v.replace(',','.'):NaN,x=n(a),y=n(b);return Math.abs(x)<=90&&Math.abs(y)<=180?[x,y]:null}
+function locate(){return new Promise((ok,no)=>{
+  if(!navigator.geolocation)return no(new Error('este equipo no tiene GPS disponible'));
+  say('Buscando señal GPS…');
+  navigator.geolocation.getCurrentPosition(g=>{
+    const {latitude:lat,longitude:lng,accuracy:acc}=g.coords;meLayer.clearLayers();
+    L.circle([lat,lng],{radius:acc}).addTo(meLayer);L.circleMarker([lat,lng],{radius:7,fillOpacity:1}).addTo(meLayer);
+    say(`GPS: precisión aproximada de ${Math.round(acc)} m.${acc>30?' Señal deficiente: sal a cielo abierto y actualiza.':''}`);ok({lat,lng,acc});
+  },e=>no(new Error(e.code===1?'permiso de ubicación denegado':'sin señal GPS')),{enableHighAccuracy:true,timeout:15000,maximumAge:0});
+})}
+$('here').onclick=()=>locate().then(m=>map.setView([m.lat,m.lng],17)).catch(e=>say('No se obtuvo la ubicación: '+e.message));
+$('coordBtn').onclick=()=>{$('manual').hidden=false};
+$('hide').onclick=()=>{$('manual').hidden=true};
+$('gps').onclick=()=>locate().then(m=>{$('lat').value=m.lat.toFixed(6);$('lng').value=m.lng.toFixed(6)}).catch(e=>say('No se obtuvo la ubicación: '+e.message));
+$('place').onclick=()=>{
+  const c=parse($('lat').value.trim(),$('lng').value.trim());
+  if(!c)return say('Coordenadas no válidas. Ejemplo: 19.704700 y -103.461700.');
+  if(!editing){if(!$('name').value.trim())return say('Escribe el nombre de la parada.');$('add').onclick();if(!editing)return}
+  menu(false);setDraft(c);map.setView(c,17);say('Revisa el pin y toca «Guardar ubicación».');
+};
+$('pins').onclick=()=>{const on=map.hasLayer(cluster);on?cluster.remove():cluster.addTo(map);$('pins').textContent=on?'Mostrar pines':'Ocultar pines'};
+$('fit').onclick=()=>{const p=located();if(!p.length)return say('No hay paradas con pin.');menu(false);map.fitBounds(L.latLngBounds(p.map(x=>[x.lat,x.lng])),{padding:[40,40],maxZoom:17})};
+L.DomEvent.disableScrollPropagation($('panel'));
 setBase();render();
 </script>
 </body>
