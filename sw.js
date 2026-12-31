@@ -1,4 +1,5 @@
-const CACHE='rutas-emz-shell-v20';
+const CACHE='rutas-emz-shell-v21';
+const MAP_CACHE='rutas-emz-openfreemap-v1';
 const CORE=['./','./index.html','./manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png','./icons/icon-512-maskable.png'];
 const CDN=[
 'https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js',
@@ -17,6 +18,7 @@ self.addEventListener('fetch',event=>{
  const req=event.request;if(req.method!=='GET')return;const url=new URL(req.url);const base=new URL(self.registration.scope);
  const isCdn=CDN.includes(url.href);
  const isMapAsset=url.hostname==='protomaps.github.io'&&url.pathname.startsWith('/basemaps-assets/');
- if(url.origin!==self.location.origin&&!isCdn&&!isMapAsset)return;
- event.respondWith((async()=>{const cache=await caches.open(CACHE);const hit=await cache.match(req);if(hit)return hit;try{const response=await fetch(req);if(response.ok&&(url.origin===self.location.origin||isCdn||isMapAsset))cache.put(req,response.clone());return response}catch{if(req.mode==='navigate')return (await cache.match('./index.html'))||Response.error();return Response.error()}})());
+ const isOpenFreeMap=url.hostname==='tiles.openfreemap.org'||url.hostname==='assets.openfreemap.com';
+ if(url.origin!==self.location.origin&&!isCdn&&!isMapAsset&&!isOpenFreeMap)return;
+ event.respondWith((async()=>{const cache=await caches.open(isOpenFreeMap?MAP_CACHE:CACHE);const hit=await cache.match(req);if(hit)return hit;try{const response=await fetch(req);if(response.ok&&(url.origin===self.location.origin||isCdn||isMapAsset))cache.put(req,response.clone());return response}catch{if(req.mode==='navigate')return (await cache.match('./index.html'))||Response.error();return Response.error()}})());
 });
