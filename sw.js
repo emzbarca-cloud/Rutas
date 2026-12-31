@@ -1,12 +1,6 @@
-const CACHE='rutas-emz-shell-v18';
+const CACHE='rutas-emz-shell-v19';
 const CORE=['./','./index.html','./manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png','./icons/icon-512-maskable.png'];
 const CDN=[
-'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',
-'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
-'https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.js',
-'https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.css',
-'https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.css',
-'https://unpkg.com/leaflet-rotate@0.6.2/dist/leaflet-rotate.js',
 'https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js',
 'https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.css',
 'https://unpkg.com/pmtiles@4.5.0/dist/pmtiles.js',
