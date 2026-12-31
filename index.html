@@ -10,6 +10,7 @@
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
 <title>Rutas EMZ</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.css">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.css">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.css">
 <style>
@@ -253,7 +254,7 @@ body:has(#cloud:not([hidden])) #offlineStatus{display:none}
 <section id="offlineTools">
 <strong>Modo sin conexión</strong>
 <div class="row"><label>Mapa vectorial local (.pmtiles) <input id="pmtilesFile" type="file" accept=".pmtiles,application/octet-stream"></label><button id="removeVectorMap">Quitar mapa vectorial</button></div><p id="vectorMapStatus" role="status">No hay un mapa vectorial local cargado. Importa un archivo PMTiles regional.</p>
-<p><small>Los puntos y configuraciones se guardan localmente. Para descargar mapas, configura un proveedor que autorice expresamente el almacenamiento offline.</small></p>
+<p><small>Motor vectorial: MapLibre GL JS + PMTiles. Los puntos y rutas siguen usando la capa de compatibilidad Leaflet. Importa un archivo PMTiles para activar el mapa vectorial local.</small></p>
 <div class="row"><label>Zoom mínimo <input id="offlineMinZoom" type="number" min="1" max="18" value="12" style="width:5em"></label><label>Zoom máximo <input id="offlineMaxZoom" type="number" min="1" max="19" value="15" style="width:5em"></label></div>
 <div class="row"><button id="estimateMap">Estimar zona visible</button><button class="main" id="downloadMap">Descargar mapa</button><button id="pauseMap" hidden>Pausar</button><button id="cancelMap" hidden>Detener</button></div>
 <p id="mapEstimate" role="status">Mueve y ajusta el mapa a la zona que quieras guardar; después estima y descarga.</p>
@@ -266,8 +267,10 @@ body:has(#cloud:not([hidden])) #offlineStatus{display:none}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://unpkg.com/leaflet-rotate@0.6.2/dist/leaflet-rotate.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.js"></script>
+<script src="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js"></script>
 <script src="https://unpkg.com/pmtiles@4.5.0/dist/pmtiles.js"></script>
-<script src="https://unpkg.com/protomaps-leaflet@4.0.1/dist/protomaps-leaflet.js"></script>
+<script src="https://unpkg.com/@protomaps/basemaps@5.7.2/dist/basemaps.js"></script>
 <script>
 const $=id=>document.getElementById(id), KEY='paradas-v1';
 const say=t=>$('msg').textContent=t;
@@ -319,6 +322,7 @@ function initStorage(){
 
 const map=L.map('map',{maxZoom:19,rotate:true,touchRotate:true,rotateControl:false}).setView([19.7047,-103.4617],14);
 let base;
+let maplibreProtocol=null;
 const TILE_CACHE_PREFIX='rutas-emz-tiles-';
 const OfflineTileLayer=L.TileLayer.extend({
   createTile(coords,done){
@@ -335,23 +339,31 @@ const OfflineTileLayer=L.TileLayer.extend({
 });
 function tileProviderKey(){return encodeURIComponent(data.cfg.tiles).replace(/%/g,'_').slice(0,100)}
 function setBase(){
-  if(base)base.remove();
+  if(vectorBase){map.removeLayer(vectorBase);vectorBase=null;}
+  if(base){base.remove();base=null;}
   const a=document.createElement('span');a.textContent=data.cfg.attr;
   base=new OfflineTileLayer(data.cfg.tiles,{maxZoom:19,attribution:a.innerHTML,referrerPolicy:'strict-origin-when-cross-origin'}).addTo(map);
 }
-let vectorBase=null,vectorArchiveId=null;
+let vectorBase=null,vectorArchiveId=null,activePmtilesArchive=null;
+function makeProtomapsStyle(sourceKey){
+  return {version:8,glyphs:'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf',sprite:'https://protomaps.github.io/basemaps-assets/sprites/v4/light',sources:{rutas:{type:'vector',url:'pmtiles://'+sourceKey,attribution:'© OpenStreetMap contributors'}},layers:basemaps.layers('rutas',basemaps.namedFlavor('light'),{lang:'es'})};
+}
 function setVectorBase(file){
-  if(!window.pmtiles||!window.protomapsL)throw new Error('No se pudieron cargar las bibliotecas PMTiles/vectoriales. Conéctate una vez a Internet y recarga.');
-  const source=new pmtiles.FileSource(file),archive=new pmtiles.PMTiles(source);
+  if(!window.pmtiles||!window.maplibregl||!window.basemaps||!L.maplibreGL)throw new Error('No se pudieron cargar MapLibre, PMTiles o los estilos Protomaps. Conéctate a Internet y recarga.');
+  const localFile=new File([file],'rutas-emz-local.pmtiles',{type:'application/octet-stream'});
+  const archive=new pmtiles.PMTiles(new pmtiles.FileSource(localFile));
   return archive.getHeader().then(header=>{
     if(header.tileType!==1)throw new Error('El archivo no contiene teselas vectoriales MVT.');
-    if(vectorBase)map.removeLayer(vectorBase);
-    if(base){map.removeLayer(base);base=null}
-    vectorBase=protomapsL.leafletLayer({url:archive,flavor:'light',lang:'es',attribution:'© OpenStreetMap contributors',maxDataZoom:header.maxZoom});
-    vectorBase.addTo(map);map.setMaxZoom(19);
+    if(!maplibreProtocol){maplibreProtocol=new pmtiles.Protocol();maplibregl.addProtocol('pmtiles',maplibreProtocol.tile);}
+    maplibreProtocol.add(archive);
+    if(vectorBase){map.removeLayer(vectorBase);vectorBase=null;}
+    if(base){map.removeLayer(base);base=null;}
+    activePmtilesArchive=archive;
+    vectorBase=L.maplibreGL({style:makeProtomapsStyle(localFile.name),interactive:false,attribution:'© OpenStreetMap contributors'}).addTo(map);
+    map.setMaxZoom(19);
     const bounds=L.latLngBounds([header.minLat,header.minLon],[header.maxLat,header.maxLon]);
     map.fitBounds(bounds,{padding:[20,20],maxZoom:Math.min(15,header.maxZoom)});
-    $('vectorMapStatus').textContent='Mapa vectorial activo: '+file.name+' · zoom de datos '+header.minZoom+'–'+header.maxZoom+'.';
+    $('vectorMapStatus').textContent='MapLibre activo · PMTiles local: '+file.name+' · datos zoom '+header.minZoom+'–'+header.maxZoom+'.';
     vectorArchiveId=file.name;
     return header;
   });
