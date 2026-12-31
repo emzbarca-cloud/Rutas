@@ -700,7 +700,7 @@ $('imp').onchange=async e=>{
 let dupOk=null,meLayer=L.layerGroup().addTo(map);
 let headingMode=false,lastHeading=null,lastGpsCenter=null,lastCameraAt=0,lastHeadingFix=null;
 // Unified Strada-style GPS animation: position and bearing share one frame clock.
-let navFrame=0,navLastFixAt=0,navFrameStart=0,navDuration=700;
+let navFrame=0,navLastFixAt=0,navHeadingLastFixAt=0,navFrameStart=0,navDuration=700;
 let navPosFrom=null,navPosTo=null,navBearingFrom=null,navBearingTo=null,navDisplayedBearing=null;
 let gpsMarker=null,gpsAccuracy=null,followCamera=true,lastGpsSpeed=0;
 map.on('dragstart',()=>{followCamera=false;});
@@ -774,7 +774,8 @@ function updateHeadingGps(ll,heading,speed,acc){
     navBearingFrom=navDisplayedBearing===null?current:navDisplayedBearing;
     navBearingTo=smoothBearing(current,candidate,gpsValid?.28:.16);
     if(gpsMarker)navPosFrom=gpsMarker.getLatLng();
-    navFrameStart=performance.now();navDuration=Math.max(300,Math.min(1500,now-navLastFixAt||700));
+    const headingInterval=navHeadingLastFixAt?now-navHeadingLastFixAt:700;navHeadingLastFixAt=now;
+    navFrameStart=performance.now();navDuration=Math.max(300,Math.min(1500,headingInterval));
     lastHeading=navBearingTo;
     if(!navFrame)navFrame=requestAnimationFrame(animateNavigationFrame);
   }
