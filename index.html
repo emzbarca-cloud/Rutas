@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Paradas y rutas</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.css">
+<style>
+:root{color-scheme:light dark;--bg:#f3f6f4;--ink:#14332b;--line:#c4d3cc;--go:#0b6e4f;--back:#b23a6b;--sun:#f2b705}
+@media(prefers-color-scheme:dark){:root{--bg:#10211c;--ink:#e6f0ec;--line:#33504655}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:grid;grid-template-rows:55% 45%;font:16px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+#map{min-height:0}
+#panel{overflow:auto;padding:10px 12px calc(16px + env(safe-area-inset-bottom))}
+button,input{font:inherit;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:6px 12px}
+button.main{background:var(--go);color:#fff;border-color:var(--go)}
+.row{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap}
+.row input{flex:1;min-width:0}
+#msg{margin:0 0 8px;padding:8px;border-left:4px solid var(--sun)}
+ol{list-style:none;padding:0;margin:0}
+li{border-top:1px solid var(--line);padding:8px 0}
+li b{display:block}
+li small{display:block;margin-bottom:6px}
+.pin{display:grid;place-items:center;border-radius:50%;background:var(--go);color:#fff;border:3px solid #fff;font:700 14px system-ui;box-shadow:0 1px 4px #0007}
+.pin.edit{background:var(--sun);color:#000}
+pre{white-space:pre;overflow:auto;font-size:13px}
+@media(min-width:800px){body{grid-template:100% / 1fr 380px}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<main id="panel">
+<p id="msg" role="status">Agrega una parada y toca «Colocar pin».</p>
+<div class="row"><input id="name" placeholder="Nombre de la parada" aria-label="Nombre de la parada"><button class="main" id="add">Agregar parada</button></div>
+<div class="row" id="editBar" hidden><button class="main" id="save">Guardar ubicación</button><button id="cancel">Cancelar</button></div>
+<div class="row"><input id="q" placeholder="Buscar calle, colonia o lugar" aria-label="Buscar"><button id="search">Buscar</button></div>
+<div id="results" class="row"></div>
+<div class="row"><button class="main" id="route">Calcular ida y regreso</button><button id="matrix">Tiempos entre paradas</button></div>
+<p id="summary"></p>
+<ol id="list"></ol>
+<pre id="table"></pre>
+<details>
+<summary>Configuración y respaldo</summary>
+<p>Teselas (mapa base)</p><div class="row"><input id="tiles" aria-label="URL de teselas"></div>
+<p>Atribución del mapa</p><div class="row"><input id="attr" aria-label="Atribución"></div>
+<p>Servidor de rutas OSRM</p><div class="row"><input id="osrm" aria-label="Servidor OSRM"></div>
+<p>Servidor de búsqueda (vacío = desactivado). Puedes usar https://nominatim.openstreetmap.org solo para pruebas y si aceptas su <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener">política</a>: máximo 1 consulta por segundo entre todos los usuarios, sin autocompletado, sin datos personales.</p><div class="row"><input id="geo" aria-label="Servidor de búsqueda"></div>
+<div class="row"><button id="apply">Guardar configuración</button><button id="exp">Exportar respaldo</button><label>Importar respaldo <input type="file" id="imp" accept=".json"></label></div>
+</details>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.js"></script>
+<script>
+const $=id=>document.getElementById(id), KEY='paradas-v1';
+const say=t=>$('msg').textContent=t;
+let data={stops:[],cfg:{tiles:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',attr:'© colaboradores de OpenStreetMap',osrm:'https://router.project-osrm.org',geo:''}};
+const valid=s=>s&&typeof s.name==='string'&&(s.lat===null&&s.lng===null||Number.isFinite(s.lat)&&Number.isFinite(s.lng)&&Math.abs(s.lat)<=90&&Math.abs(s.lng)<=180);
+let readFailed=false;
+try{const raw=localStorage.getItem(KEY);if(raw){const d=JSON.parse(raw);if(!d.stops.every(valid))throw 0;data={stops:d.stops,cfg:{...data.cfg,...d.cfg}}}}
+catch{readFailed=true;say('No se pudieron leer los datos guardados. No se sobrescribirán; importa un respaldo.')}
+function persist(){
+  if(readFailed)return false;
+  try{localStorage.setItem(KEY,JSON.stringify(data));return true}catch{say('No se pudo guardar en este dispositivo. Exporta un respaldo.');return false}
+}
+
+const map=L.map('map',{maxZoom:19}).setView([19.7047,-103.4617],14);
+let base;
+function setBase(){
+  if(base)base.remove();
+  const a=document.createElement('span');a.textContent=data.cfg.attr;
+  base=L.tileLayer(data.cfg.tiles,{maxZoom:19,attribution:a.innerHTML,referrerPolicy:'strict-origin-when-cross-origin'}).addTo(map);
+}
+const cluster=L.markerClusterGroup({disableClusteringAtZoom:16,maxClusterRadius:40}).addTo(map);
+const lines=L.layerGroup().addTo(map);
+const icon=(n,edit)=>L.divIcon({className:'',html:`<div class="pin${edit?' edit':''}" style="width:32px;height:32px">${n}</div>`,iconSize:[32,32],iconAnchor:[16,16]});
+let editing=null,draft=null;
+
+function clearRoute(){lines.clearLayers();$('summary').textContent='';$('table').textContent=''}
+function stopEdit(){if(draft)draft.remove();draft=editing=null;$('editBar').hidden=true;render()}
+function setDraft(ll){
+  ll=L.latLng(ll).wrap();
+  if(draft){draft.setLatLng(ll);return}
+  draft=L.marker(ll,{draggable:true,icon:icon(data.stops.indexOf(editing)+1,true),zIndexOffset:1000}).addTo(map);
+  draft.on('dragend',()=>say('Pin movido. Toca «Guardar ubicación».'));
+}
+function startEdit(s){
+  stopEdit();editing=s;$('editBar').hidden=false;
+  if(s.lat!==null){setDraft([s.lat,s.lng]);map.setView([s.lat,s.lng],17)}
+  say(`Toca el mapa o arrastra el pin de «${s.name}» y después guarda.`);render();
+}
+map.on('click',e=>{if(editing){setDraft(e.latlng);say('Revisa la posición y toca «Guardar ubicación».')}});
+
+function button(text,fn){const b=document.createElement('button');b.textContent=text;b.onclick=fn;return b}
+function el(tag,text){const e=document.createElement(tag);e.textContent=text;return e}
+function render(){
+  cluster.clearLayers();$('list').replaceChildren();
+  data.stops.forEach((s,i)=>{
+    if(s.lat!==null&&s!==editing)cluster.addLayer(L.marker([s.lat,s.lng],{icon:icon(i+1)}).bindPopup(el('b',s.name)));
+    const li=document.createElement('li'),row=el('div','');row.className='row';
+    li.append(el('b',`${i+1}. ${s.name}`),el('small',s.lat===null?'Sin ubicación':`${s.lat.toFixed(6)}, ${s.lng.toFixed(6)}${s.ref?'. '+s.ref:''}`));
+    row.append(button(s.lat===null?'Colocar pin':'Mover pin',()=>startEdit(s)));
+    if(i>0)row.append(button('Subir',()=>{stopEdit();[data.stops[i-1],data.stops[i]]=[s,data.stops[i-1]];clearRoute();persist();render()}));
+    if(data.cfg.geo&&s.lat!==null)row.append(button('Obtener dirección',async()=>{
+      try{const r=await geo(`/reverse?format=jsonv2&lat=${s.lat}&lon=${s.lng}`);if(!r.display_name)throw new Error('sin dirección');s.ref=r.display_name;persist();render()}catch(e){say('No se obtuvo la dirección: '+e.message)}
+    }));
+    row.append(button('Borrar',function(){
+      if(this.textContent==='Borrar'){this.textContent='Confirmar borrado';return}
+      stopEdit();data.stops.splice(data.stops.indexOf(s),1);clearRoute();persist();render();
+    }));
+    li.append(row);$('list').append(li);
+  });
+}
+
+// Una solicitud a la vez, separadas más de 1 segundo (límite de los servidores públicos)
+let queue=Promise.resolve();const cache=new Map();
+function get(url){
+  if(cache.has(url))return Promise.resolve(cache.get(url));
+  const job=queue.then(async()=>{
+    const r=await fetch(url,{signal:AbortSignal.timeout(20000)});
+    if(!r.ok)throw new Error('el servidor respondió '+r.status);
+    const j=await r.json();cache.set(url,j);return j;
+  });
+  queue=job.catch(()=>{}).then(()=>new Promise(f=>setTimeout(f,1100)));
+  return job;
+}
+const trim=u=>u.replace(/\/+$/,'');
+const geo=path=>get(trim(data.cfg.geo)+path+'&accept-language=es');
+const located=()=>data.stops.filter(s=>s.lat!==null);
+const coords=a=>a.map(s=>`${s.lng},${s.lat}`).join(';');
+async function osrm(path){const j=await get(trim(data.cfg.osrm)+path);if(j.code!=='Ok')throw new Error(j.message||j.code);return j}
+const fmt=(m,s)=>`${(m/1000).toFixed(1)} km, ${Math.round(s/60)} min`;
+
+$('route').onclick=async()=>{
+  const p=located();if(p.length<2)return say('Se necesitan al menos 2 paradas con pin.');
+  clearRoute();say('Calculando…');
+  try{
+    const out=[];
+    for(const [pts,color,dash] of [[p,'#0b6e4f',null],[[p[p.length-1],p[0]],'#b23a6b','8 8']]){
+      const r=(await osrm(`/route/v1/driving/${coords(pts)}?overview=full&geometries=geojson`)).routes[0];
+      L.geoJSON(r.geometry,{style:{color,weight:5,dashArray:dash}}).addTo(lines);out.push(r);
+    }
+    const [a,b]=out;
+    $('summary').textContent=`Ida (verde): ${fmt(a.distance,a.duration)}. Regreso (rosa): ${fmt(b.distance,b.duration)}. Total: ${fmt(a.distance+b.distance,a.duration+b.duration)}. Sin tráfico en vivo.`;
+    map.fitBounds(L.latLngBounds(p.map(s=>[s.lat,s.lng])),{padding:[30,30]});say('Ruta calculada.');
+  }catch(e){clearRoute();say('No se pudo calcular la ruta: '+e.message)}
+};
+$('matrix').onclick=async()=>{
+  const p=located();if(p.length<2)return say('Se necesitan al menos 2 paradas con pin.');
+  try{
+    const j=await osrm(`/table/v1/driving/${coords(p)}?annotations=duration`);
+    const n=s=>String(data.stops.indexOf(s)+1).padStart(4);
+    $('table').textContent='Minutos (fila = origen, columna = destino)\n    '+p.map(n).join('')+'\n'+j.durations.map((r,i)=>n(p[i])+r.map(v=>String(v===null?'-':Math.round(v/60)).padStart(4)).join('')).join('\n');
+    say('Tabla lista.');
+  }catch(e){say('No se pudo calcular la tabla: '+e.message)}
+};
+$('search').onclick=async()=>{
+  const q=$('q').value.trim();if(!q)return;
+  if(!data.cfg.geo)return say('La búsqueda está desactivada. Actívala en «Configuración y respaldo».');
+  try{
+    const r=await geo(`/search?format=jsonv2&limit=5&countrycodes=mx&viewbox=-103.55,19.78,-103.38,19.63&q=${encodeURIComponent(q)}`);
+    $('results').replaceChildren(...r.map(x=>button(x.display_name,()=>{map.setView([+x.lat,+x.lon],17);if(editing)setDraft([+x.lat,+x.lon])})));
+    say(r.length?'Elige un resultado.':'Sin resultados. Coloca el pin a mano.');
+  }catch(e){say('No se pudo buscar: '+e.message)}
+};
+$('add').onclick=()=>{
+  const name=$('name').value.trim();if(!name)return say('Escribe el nombre de la parada.');
+  const s={id:Date.now().toString(36),name,lat:null,lng:null};data.stops.push(s);persist();$('name').value='';startEdit(s);
+};
+$('save').onclick=()=>{
+  if(!draft)return say('Primero toca el mapa para colocar el pin.');
+  const {lat,lng}=draft.getLatLng();
+  Object.assign(editing,{lat:+lat.toFixed(6),lng:+lng.toFixed(6),ref:''});clearRoute();
+  const ok=persist();stopEdit();if(ok)say('Ubicación guardada.');
+};
+$('cancel').onclick=()=>{stopEdit();say('Sin cambios.')};
+for(const k of ['tiles','attr','osrm','geo'])$(k).value=data.cfg[k];
+$('apply').onclick=()=>{
+  for(const k of ['tiles','attr','osrm','geo'])data.cfg[k]=$(k).value.trim();
+  cache.clear();setBase();render();if(persist())say('Configuración guardada.');
+};
+$('exp').onclick=()=>{
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+  a.download='respaldo-paradas.json';a.click();
+};
+$('imp').onchange=async e=>{
+  try{
+    const d=JSON.parse(await e.target.files[0].text());
+    if(!Array.isArray(d.stops)||!d.stops.every(valid))throw 0;
+    stopEdit();data.stops=d.stops;readFailed=false;clearRoute();persist();render();say(`Importadas ${d.stops.length} paradas.`);
+  }catch{say('Ese archivo no es un respaldo válido.')}
+  e.target.value='';
+};
+setBase();render();
+</script>
+</body>
+</html>
