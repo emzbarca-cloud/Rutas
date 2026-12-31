@@ -20,5 +20,5 @@ self.addEventListener('fetch',event=>{
  const isMapAsset=url.hostname==='protomaps.github.io'&&url.pathname.startsWith('/basemaps-assets/');
  const isOpenFreeMap=url.hostname==='tiles.openfreemap.org'||url.hostname==='assets.openfreemap.com';
  if(url.origin!==self.location.origin&&!isCdn&&!isMapAsset&&!isOpenFreeMap)return;
- event.respondWith((async()=>{const cache=await caches.open(isOpenFreeMap?MAP_CACHE:CACHE);const hit=await cache.match(req);if(hit)return hit;try{const response=await fetch(req);if(response.ok&&(url.origin===self.location.origin||isCdn||isMapAsset))cache.put(req,response.clone());return response}catch{if(req.mode==='navigate')return (await cache.match('./index.html'))||Response.error();return Response.error()}})());
+ event.respondWith((async()=>{const cache=await caches.open(isOpenFreeMap?MAP_CACHE:CACHE);const hit=await cache.match(req);if(hit)return hit;try{const response=await fetch(req);if(response.ok&&(url.origin===self.location.origin||isCdn||isMapAsset||isOpenFreeMap))cache.put(req,response.clone());return response}catch{if(req.mode==='navigate')return (await cache.match('./index.html'))||Response.error();return Response.error()}})());
 });
