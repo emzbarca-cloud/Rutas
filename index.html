@@ -43,6 +43,10 @@ table{border-collapse:collapse;font-size:13px;white-space:nowrap}td,th{border:1p
 #cloud{align-self:flex-start;background:var(--bg);border-radius:22px;padding:8px 16px;box-shadow:0 3px 12px #0005;text-align:center}
 #cloud b{display:block;font-size:24px}
 [hidden]{display:none!important}
+.sub>summary,.opt>summary{min-height:44px;padding:10px;cursor:pointer}
+.sub>summary{border:1px solid var(--line);border-radius:8px;margin-bottom:8px;font-weight:700}#addBox>summary{background:var(--go);color:#fff}
+#summary:empty::before{content:"Marca al menos 2 puntos para calcular el tiempo."}
+.head{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:700}#list .head input{width:24px;height:24px;min-height:0;margin:0;flex:none}
 </style>
 </head>
 <body>
@@ -125,7 +129,7 @@ function el(tag,text){const e=document.createElement(tag);e.textContent=text;ret
 function render(){
   cluster.clearLayers();$('list').replaceChildren();
   data.stops.forEach((s,i)=>{
-    if(s.lat!==null&&s!==editing)cluster.addLayer(L.marker([s.lat,s.lng],{icon:icon(i+1,false,s.cat)}).bindPopup(el('b',`${s.name} (${s.cat||'Otro'})`)));
+    if(s.lat!==null&&s.on!==false&&s!==editing)cluster.addLayer(L.marker([s.lat,s.lng],{icon:icon(i+1,false,s.cat)}).bindPopup(el('b',`${s.name} (${s.cat||'Otro'})`)));
     const li=document.createElement('li'),row=el('div','');row.className='row';
     li.append(el('b',`${i+1}. ${s.name}`),el('small',s.lat===null?'Sin ubicación':`${s.lat.toFixed(6)}, ${s.lng.toFixed(6)}${s.ref?'. '+s.ref:''}`));
     row.append(button(s.lat===null?'Colocar pin':'Mover pin',()=>startEdit(s)));
@@ -148,7 +152,10 @@ function render(){
       if(this.textContent==='Borrar'){this.textContent='Confirmar borrado';return}
       stopEdit();data.stops.splice(data.stops.indexOf(s),1);persist();render();recalc();
     }));
-    li.append(row);$('list').append(li);
+    li.append(row);
+    const head=el('label',''),chk=document.createElement('input'),opt=document.createElement('details');head.className='head';opt.className='opt';chk.type='checkbox';chk.checked=s.on!==false;
+    chk.onchange=()=>{s.on=chk.checked;persist();render();refresh()};head.append(chk,el('span',s.name));
+    li.firstElementChild.remove();opt.append(el('summary','Opciones'),...li.childNodes);li.append(head,opt);$('list').append(li);
   });
 }
 
@@ -166,14 +173,14 @@ function get(url){
 }
 const trim=u=>u.replace(/\/+$/,'');
 const geo=path=>get(trim(data.cfg.geo)+path+'&accept-language=es');
-const located=()=>data.stops.filter(s=>s.lat!==null);
+const located=()=>data.stops.filter(s=>s.lat!==null&&s.on!==false);
 const coords=a=>a.map(s=>`${s.lng},${s.lat}`).join(';');
 async function osrm(path){const j=await get(trim(data.cfg.osrm)+path);if(j.code!=='Ok')throw new Error(j.message||j.code);return j}
 function decode(t){const out=[];let i=0,c=[0,0];while(i<t.length){for(let d=0;d<2;d++){let b,sh=0,v=0;do{b=t.charCodeAt(i++)-63;v|=(b&31)<<sh;sh+=5}while(b>=32);c[d]+=v&1?~(v>>1):v>>1}out.push([c[1]/1e6,c[0]/1e6])}return out}
 async function plan(q){
   if(!data.cfg.vh)return osrm(`/route/v1/driving/${coords(q)}?overview=full&geometries=geojson&steps=true`);
   const num=(v,d)=>+String(v).replace(',','.')||d,c=data.cfg;
-  const body={locations:q.map((x,i)=>({lat:x.lat,lon:x.lng,type:i&&i<q.length-1?'break_through':'break'})),costing:'bus',costing_options:{bus:{height:num(c.alt,2.8),width:num(c.anc,2.1),length:num(c.lar,6.7)}}};
+  const body={locations:q.map((x,i)=>({lat:x.lat,lon:x.lng,...(!i&&Number.isFinite(x.heading)?{heading:Math.round(x.heading)}:{}),type:i&&i<q.length-1?'break_through':'break'})),costing:'bus',costing_options:{bus:{height:num(c.alt,2.8),width:num(c.anc,2.1),length:num(c.lar,6.7)}}};
   const t=(await get(trim(c.vh)+'/route?json='+encodeURIComponent(JSON.stringify(body)))).trip;
   const legs=t.legs.map(l=>({distance:l.summary.length*1000,duration:l.summary.time,steps:[{geometry:{coordinates:decode(l.shape)}}]}));
   const all=legs.flatMap(l=>l.steps[0].geometry.coordinates);
@@ -188,10 +195,11 @@ const hhmm=m=>{m=((Math.floor(m)%1440)+1440)%1440;return String(Math.floor(m/60)
 let asked=0;
 let last=null;
 function recalc(){clearRoute();if(last!==null&&located().length>1)show(last,true)}
-async function show(back,quiet,pos){
-  const p=located();if(p.length<2)return say('Se necesitan al menos 2 paradas con pin.');
+async function show(back,quiet,pos,live){
+  let p=located();if(!live&&p.length<2)return say('Se necesitan al menos 2 paradas con pin.');
   if(back)p.reverse();
-  clearRoute();const mine=++asked;last=back;say('Calculando…');
+  if(live)p=p.filter(x=>!trip.done.includes(x.id));if(!p.length)return;
+  if(!live)clearRoute();const mine=++asked,base=live?trip.done.length:0;last=back;say(live?'Recalculando…':'Calculando…');
   try{
     let q=p;
     if($('fromMe').checked){const me=pos||await locate();q=[{name:'Mi ubicación',...me},...p]}
@@ -200,7 +208,7 @@ async function show(back,quiet,pos){
     clearRoute();
     const COL=['#d7191c','#1f62d0','#e66f00','#7b2fbe','#00875a','#c2187a','#007c91','#8d4a1e','#222222','#8a7a00'];
     const seg=r.legs.map((leg,i)=>{
-      const color=COL[i%COL.length],pts=leg.steps.flatMap(st=>st.geometry.coordinates.map(c=>[c[1],c[0]]));
+      const color=COL[(i+base)%COL.length],pts=leg.steps.flatMap(st=>st.geometry.coordinates.map(c=>[c[1],c[0]]));
       const line=L.polyline(pts,{color,weight:6}).bindTooltip(el('span',`${q[i].name} → ${q[i+1].name}`),{sticky:true}).addTo(lines);
       return{line,color};
     });
@@ -217,10 +225,11 @@ async function show(back,quiet,pos){
           const tip=el('b',st.name);tip.style.color=color;
           L.circleMarker([st.lat,st.lng],{radius:n?7:11,color:'#fff',weight:3,fillColor:color,fillOpacity:1}).bindTooltip(tip,{permanent:true,direction:'top'}).addTo(lines);
         });
-        if(p[k]){const l=k+off?seg[k+off-1].line.getBounds():L.latLngBounds([[p[k].lat,p[k].lng]]);map.fitBounds(l,{padding:[70,110],maxZoom:17})}
+        cur=p[k]&&k+off?{line:seg[k+off-1].line,stop:p[k]}:p[k]?{stop:p[k]}:null;follow();
+        if(p[k]&&!live){const l=k+off?seg[k+off-1].line.getBounds():L.latLngBounds([[p[k].lat,p[k].lng]]);map.fitBounds(l,{padding:[70,110],maxZoom:17})}
         $('cloud').hidden=false;$('due').textContent=!p[k]?'Ruta completa':back?p[k].name:`Recoger a ${p[k].name}: ${p[k].hora||'sin hora'}`;
         const x=p[k];$('acts').hidden=false;$('ok').disabled=!x;$('undo').disabled=!trip.done.length;
-        $('ok').textContent=!x?'Ruta completa':back?(k?`Ya bajó: ${x.name}`:`Salimos de ${x.name}`):(k===p.length-1?`Llegamos: ${x.name}`:`Ya subió: ${x.name}`);
+        $('ok').textContent=!x?'Ruta completa':back?(trip.done.length?`Ya bajó: ${x.name}`:`Salimos de ${x.name}`):(k===p.length-1?`Llegamos: ${x.name}`:`Ya subió: ${x.name}`);
         $('ok').onclick=()=>{if(!x)return;trip.done.push(x.id);saveTrip();next();say(p[k+1]?`Listo ${x.name}. Sigue: ${p[k+1].name}.`:'Ruta completa.')};
       };
       next();
@@ -248,7 +257,30 @@ async function show(back,quiet,pos){
     if(start!==null&&t)start=`Inicia la ruta aprox. a las ${hhmm(start)}.`;else start='Escribe en el menú la hora de llegada para saber cuándo iniciar.';
     say(trip&&trip.back===back?'Ruta en curso.':`${start} ${$('summary').textContent}`+(miss?` Quedaron fuera ${miss} paradas sin pin.`:''));
     if(!quiet)menu(false);
-  }catch(e){if(mine===asked){clearRoute();say('No se pudo calcular la ruta: '+e.message)}}
+  }catch(e){if(mine===asked){if(!live)clearRoute();say((live?'No se pudo recalcular; se conserva la línea anterior: ':'No se pudo calcular la ruta: ')+e.message)}}
+}
+// Seguimiento GPS: recalcula si el vehículo se aparta del tramo actual
+let cur=null,watchId=null,away=0,lastFix=0,busy=false,lock=null;
+const awake=()=>navigator.wakeLock?.request('screen').then(l=>lock=l).catch(()=>{});
+document.addEventListener('visibilitychange',()=>{if(watchId!==null&&!document.hidden)awake()});
+function unfollow(){if(watchId!==null)navigator.geolocation.clearWatch(watchId);watchId=null;cur=null;away=0;lock?.release();lock=null}
+function offRoute(ll,line){
+  const P=x=>L.CRS.EPSG3857.project(L.latLng(x)),a=line.getLatLngs(),m=P(ll);let d=Infinity;
+  for(let i=1;i<a.length;i++)d=Math.min(d,L.LineUtil.pointToSegmentDistance(m,P(a[i-1]),P(a[i])));
+  return d*Math.cos(ll[0]*Math.PI/180);
+}
+function follow(){
+  if(watchId!==null||!navigator.geolocation)return;awake();
+  watchId=navigator.geolocation.watchPosition(async g=>{
+    if(!trip)return unfollow();
+    const {latitude:lat,longitude:lng,accuracy:acc,heading}=g.coords,ll=[lat,lng];
+    meLayer.clearLayers();L.circle(ll,{radius:acc}).addTo(meLayer);L.circleMarker(ll,{radius:7,fillOpacity:1}).addTo(meLayer);
+    if(!cur||acc>40||map.distance(ll,[cur.stop.lat,cur.stop.lng])<60){away=0;return}
+    away=!cur.line||offRoute(ll,cur.line)>Math.max(60,acc*2)?away+1:0;
+    if(away<2||busy||Date.now()-lastFix<20000)return;
+    busy=true;away=0;lastFix=Date.now();$('fromMe').checked=true;
+    await show(trip.back,true,{lat,lng,acc,heading},true);busy=false;
+  },()=>say('Sin señal GPS: la ruta no se puede recalcular por ahora.'),{enableHighAccuracy:true,maximumAge:0});
 }
 const TKEY=KEY+'-viaje';let trip=null;
 try{const t=JSON.parse(localStorage.getItem(TKEY));if(t&&Array.isArray(t.done))trip=t}catch{}
@@ -256,7 +288,7 @@ const saveTrip=()=>{try{localStorage.setItem(TKEY,JSON.stringify(trip))}catch{sa
 $('end').onclick=()=>{
   if($('end').textContent==='Terminar'&&!$('ok').disabled){$('end').textContent='¿Terminar?';return}
   trip=null;try{localStorage.removeItem(TKEY)}catch{}
-  last=null;asked++;clearRoute();$('fromMe').checked=false;$('pick').hidden=true;$('end').textContent='Terminar';$('ok').onclick=null;
+  last=null;asked++;unfollow();clearRoute();$('fromMe').checked=false;$('pick').hidden=true;$('end').textContent='Terminar';$('ok').onclick=null;
   render();const all=located();if(all.length)map.fitBounds(L.latLngBounds(all.map(x=>[x.lat,x.lng])),{padding:[60,60],maxZoom:16});
   say('Ruta terminada. Puedes iniciar otra.');
 };
@@ -335,7 +367,7 @@ function locate(){return new Promise((ok,no)=>{
   navigator.geolocation.getCurrentPosition(g=>{
     const {latitude:lat,longitude:lng,accuracy:acc}=g.coords;meLayer.clearLayers();
     L.circle([lat,lng],{radius:acc}).addTo(meLayer);L.circleMarker([lat,lng],{radius:7,fillOpacity:1}).addTo(meLayer);
-    say(`GPS: precisión aproximada de ${Math.round(acc)} m.${acc>30?' Señal deficiente: sal a cielo abierto y actualiza.':''}`);ok({lat,lng,acc});
+    say(`GPS: precisión aproximada de ${Math.round(acc)} m.${acc>30?' Señal deficiente: sal a cielo abierto y actualiza.':''}`);ok({lat,lng,acc,heading:g.coords.heading});
   },e=>no(new Error(e.code===1?'permiso de ubicación denegado':'sin señal GPS')),{enableHighAccuracy:true,timeout:15000,maximumAge:0});
 })}
 $('here').onclick=()=>locate().then(m=>map.setView([m.lat,m.lng],17)).catch(e=>say('No se obtuvo la ubicación: '+e.message));
@@ -351,7 +383,19 @@ $('place').onclick=()=>{
 $('pins').onclick=()=>{const on=map.hasLayer(cluster);on?cluster.remove():cluster.addTo(map);$('pins').textContent=on?'Mostrar pines':'Ocultar pines'};
 $('fit').onclick=()=>{const p=located();if(!p.length)return say('No hay paradas con pin.');menu(false);map.fitBounds(L.latLngBounds(p.map(x=>[x.lat,x.lng])),{padding:[40,40],maxZoom:17})};
 L.DomEvent.disableScrollPropagation($('panel'));
+function refresh(){
+  if(located().length<2){if(!trip){last=null;clearRoute()}else say('Marca al menos 2 puntos para recalcular.');return}
+  show(trip?trip.back:!!last,true);
+}
+{
+  const box=(id,title,...els)=>{const d=document.createElement('details');d.id=id;d.className='sub';d.append(el('summary',title),...els);return d};
+  const up=id=>$(id).parentElement,rowOf=id=>$(id).closest('.row');
+  const add=box('addBox','＋ Agregar punto',rowOf('name'),$('manual'),rowOf('q'),$('results'));
+  const route=box('routeBox','Ruta y horarios',rowOf('tIda'),rowOf('tVuelta'),rowOf('wait'),rowOf('pins'),rowOf('matrix'),$('detail'),$('table'));
+  $('panel').prepend(add,$('summary'),route,$('list'));
+}
 setBase();render();
+if(!trip)refresh();
 if(trip&&located().length>1)show(trip.back);
 </script>
 </body>
