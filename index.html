@@ -504,11 +504,12 @@ function setHeadingMode(on){
 }
 $('headingMode').onclick=()=>setHeadingMode(!headingMode);
 function updateHeadingGps(ll,heading,speed,acc){
-  if(!headingMode||!Number.isFinite(heading)||heading<0||acc>60)return;
+  if(!headingMode)return;
+  if(acc<=50)map.panTo(ll,{animate:true,duration:.35});
+  if(!Number.isFinite(heading)||heading<0||acc>60)return;
   // GPS heading is reliable mainly while moving; retain the last valid direction while stopped.
   if(Number.isFinite(speed)&&speed>1.2)lastHeading=heading;
   if(lastHeading!==null&&typeof map.setBearing==='function')map.setBearing(-lastHeading,{animate:true,duration:.35});
-  if(acc<=50)map.panTo(ll,{animate:true,duration:.35});
 }
 function parse(a,b){const n=v=>/^-?\d+([.,]\d+)?$/.test(v||'')?+v.replace(',','.'):NaN,x=n(a),y=n(b);return Math.abs(x)<=90&&Math.abs(y)<=180?[x,y]:null}
 function locate(){return new Promise((ok,no)=>{
