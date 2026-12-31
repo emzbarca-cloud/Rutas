@@ -37,7 +37,7 @@ li small{display:block;margin-bottom:6px}
 .pin.edit{background:var(--sun);color:#000}
 pre{white-space:pre;overflow:auto;font-size:13px}
 @media(min-width:800px){#panel{left:auto;top:64px;width:380px;max-height:none}}
-#here{position:fixed;z-index:1000;right:8px;bottom:90px;width:48px;font-size:22px}
+#here{position:fixed;z-index:1000;right:8px;bottom:90px;width:48px;font-size:22px}#headingMode{position:fixed;z-index:1000;right:8px;bottom:146px;width:48px;min-height:48px;font-size:20px;border-radius:50%;box-shadow:0 2px 8px #0005}#headingMode[aria-pressed=true]{background:var(--go);color:white;border-color:var(--go)}
 table{border-collapse:collapse;font-size:13px;white-space:nowrap}td,th{border:1px solid var(--line);padding:4px}
 .wrap{overflow:auto}li input,li select{width:100%;margin-bottom:4px}#manual[hidden]{display:none}
 #go{position:fixed;z-index:1000;left:10px;right:66px;bottom:calc(26px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;max-width:420px}
@@ -63,6 +63,7 @@ table{border-collapse:collapse;font-size:13px;white-space:nowrap}td,th{border:1p
 <div id="map"></div>
 <div id="offlineStatus" data-state="online" role="status">● Online · Guardado local</div>
 <button id="here" aria-label="Ir a mi ubicación">◎</button>
+<button id="headingMode" aria-label="Activar orientación según GPS" aria-pressed="false" title="Orientación GPS">➤</button>
 <div id="top"><p id="msg" role="status">Agrega una parada y toca «Colocar pin».</p><button class="main" id="menu" aria-expanded="false" aria-controls="panel">☰ Menú</button></div>
 <div class="row" id="editBar" hidden><button class="main" id="save">Guardar ubicación</button><button id="cancel">Cancelar</button></div>
 <div id="go"><div id="cloud" hidden><b id="clock"></b><span id="due"></span></div><div class="row" id="pick" hidden><button id="goIda">Ida</button><button id="goVuelta">Regreso</button></div><div class="row" id="acts" hidden><button class="main" id="ok" style="min-height:56px"></button><button id="undo">Deshacer</button><button id="end">Terminar</button></div><button class="main" id="start">▶ Iniciar ruta</button></div>
@@ -102,6 +103,7 @@ table{border-collapse:collapse;font-size:13px;white-space:nowrap}td,th{border:1p
 </details>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://unpkg.com/leaflet-rotate@0.6.2/dist/leaflet-rotate.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.js"></script>
 <script src="https://unpkg.com/pmtiles@4.5.0/dist/pmtiles.js"></script>
 <script src="https://unpkg.com/protomaps-leaflet@4.0.1/dist/protomaps-leaflet.js"></script>
@@ -154,7 +156,7 @@ function initStorage(){
   updateOfflineStatus();
 }
 
-const map=L.map('map',{maxZoom:19}).setView([19.7047,-103.4617],14);
+const map=L.map('map',{maxZoom:19,rotate:true,touchRotate:true,rotateControl:false}).setView([19.7047,-103.4617],14);
 let base;
 const TILE_CACHE_PREFIX='rutas-emz-tiles-';
 const OfflineTileLayer=L.TileLayer.extend({
@@ -392,18 +394,21 @@ async function show(back,quiet,pos,live){
 let cur=null,watchId=null,away=0,lastFix=0,busy=false,lock=null;
 const awake=()=>navigator.wakeLock?.request('screen').then(l=>lock=l).catch(()=>{});
 document.addEventListener('visibilitychange',()=>{if(watchId!==null&&!document.hidden)awake()});
-function unfollow(){if(watchId!==null)navigator.geolocation.clearWatch(watchId);watchId=null;cur=null;away=0;lock?.release();lock=null}
+function unfollow(){if(watchId!==null)navigator.geolocation.clearWatch(watchId);watchId=null;cur=null;away=0;setHeadingMode(false);lock?.release();lock=null}
 function offRoute(ll,line){
   const P=x=>L.CRS.EPSG3857.project(L.latLng(x)),a=line.getLatLngs(),m=P(ll);let d=Infinity;
   for(let i=1;i<a.length;i++)d=Math.min(d,L.LineUtil.pointToSegmentDistance(m,P(a[i-1]),P(a[i])));
   return d*Math.cos(ll[0]*Math.PI/180);
 }
 function follow(){
-  if(watchId!==null||!navigator.geolocation)return;awake();
+  if(watchId!==null||!navigator.geolocation)return;setHeadingMode(true);awake();
   watchId=navigator.geolocation.watchPosition(async g=>{
     if(!trip)return unfollow();
-    const {latitude:lat,longitude:lng,accuracy:acc,heading}=g.coords,ll=[lat,lng];
-    meLayer.clearLayers();L.circle(ll,{radius:acc}).addTo(meLayer);L.circleMarker(ll,{radius:7,fillOpacity:1}).addTo(meLayer);
+    const {latitude:lat,longitude:lng,accuracy:acc,heading,speed}=g.coords,ll=[lat,lng];
+    meLayer.clearLayers();L.circle(ll,{radius:acc}).addTo(meLayer);
+    const arrow=L.divIcon({className:'',html:'<div style="width:30px;height:30px;border-radius:50%;background:#1677ff;border:3px solid white;box-shadow:0 1px 7px #0008;display:grid;place-items:center;color:white;font-size:19px;font-weight:900">▲</div>',iconSize:[30,30],iconAnchor:[15,15]});
+    L.marker(ll,{icon,keyboard:false,zIndexOffset:2000}).addTo(meLayer);
+    updateHeadingGps(ll,heading,speed,acc);
     if(!cur||acc>40||map.distance(ll,[cur.stop.lat,cur.stop.lng])<60){away=0;return}
     away=!cur.line||offRoute(ll,cur.line)>Math.max(60,acc*2)?away+1:0;
     if(away<2||busy||Date.now()-lastFix<20000)return;
@@ -488,6 +493,23 @@ $('imp').onchange=async e=>{
   e.target.value='';
 };
 let dupOk=null,meLayer=L.layerGroup().addTo(map);
+let headingMode=false,lastHeading=null,lastGpsCenter=null;
+function setHeadingMode(on){
+  headingMode=!!on;
+  $('headingMode').setAttribute('aria-pressed',String(headingMode));
+  $('headingMode').title=headingMode?'Orientación GPS activa · tocar para norte arriba':'Orientación norte arriba · tocar para seguir dirección';
+  $('headingMode').textContent=headingMode?'➤':'N';
+  if(!headingMode){lastHeading=null;if(typeof map.resetNorth==='function')map.resetNorth({animate:true,duration:.35});}
+  else if(lastHeading!==null&&typeof map.setBearing==='function')map.setBearing(-lastHeading,{animate:true,duration:.35});
+}
+$('headingMode').onclick=()=>setHeadingMode(!headingMode);
+function updateHeadingGps(ll,heading,speed,acc){
+  if(!headingMode||!Number.isFinite(heading)||heading<0||acc>60)return;
+  // GPS heading is reliable mainly while moving; retain the last valid direction while stopped.
+  if(Number.isFinite(speed)&&speed>1.2)lastHeading=heading;
+  if(lastHeading!==null&&typeof map.setBearing==='function')map.setBearing(-lastHeading,{animate:true,duration:.35});
+  if(acc<=50)map.panTo(ll,{animate:true,duration:.35});
+}
 function parse(a,b){const n=v=>/^-?\d+([.,]\d+)?$/.test(v||'')?+v.replace(',','.'):NaN,x=n(a),y=n(b);return Math.abs(x)<=90&&Math.abs(y)<=180?[x,y]:null}
 function locate(){return new Promise((ok,no)=>{
   setTimeout(()=>no(new Error('sin respuesta del GPS')),20000);
