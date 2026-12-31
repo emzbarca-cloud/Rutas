@@ -39,8 +39,11 @@ pre{white-space:pre;overflow:auto;font-size:13px}
 <div class="row" id="editBar" hidden><button class="main" id="save">Guardar ubicación</button><button id="cancel">Cancelar</button></div>
 <div class="row"><input id="q" placeholder="Buscar calle, colonia o lugar" aria-label="Buscar"><button id="search">Buscar</button></div>
 <div id="results" class="row"></div>
-<div class="row"><button class="main" id="route">Calcular ida y regreso</button><button id="matrix">Tiempos entre paradas</button></div>
+<div class="row"><label>Llegada ida <input type="time" id="tIda"></label><button class="main" id="ida">Ver ida</button></div>
+<div class="row"><label>Llegada regreso <input type="time" id="tVuelta"></label><button class="main" id="vuelta">Ver regreso</button></div>
+<div class="row"><label>Minutos de espera por parada <input type="number" id="wait" min="0" max="60" inputmode="numeric" style="width:5em"></label><button id="matrix">Tiempos entre paradas</button></div>
 <p id="summary"></p>
+<ol id="times"></ol>
 <ol id="list"></ol>
 <pre id="table"></pre>
 <details>
@@ -60,7 +63,7 @@ const say=t=>$('msg').textContent=t;
 let data={stops:[],cfg:{tiles:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',attr:'© colaboradores de OpenStreetMap',osrm:'https://router.project-osrm.org',geo:''}};
 const valid=s=>s&&typeof s.name==='string'&&(s.lat===null&&s.lng===null||Number.isFinite(s.lat)&&Number.isFinite(s.lng)&&Math.abs(s.lat)<=90&&Math.abs(s.lng)<=180);
 let readFailed=false;
-try{const raw=localStorage.getItem(KEY);if(raw){const d=JSON.parse(raw);if(!d.stops.every(valid))throw 0;data={stops:d.stops,cfg:{...data.cfg,...d.cfg}}}}
+try{const raw=localStorage.getItem(KEY);if(raw){const d=JSON.parse(raw);if(!d.stops.every(valid))throw 0;data={stops:d.stops,cfg:{...data.cfg,...d.cfg},times:{...d.times}}}}
 catch{readFailed=true;say('No se pudieron leer los datos guardados. No se sobrescribirán; importa un respaldo.')}
 function persist(){
   if(readFailed)return false;
@@ -79,7 +82,7 @@ const lines=L.layerGroup().addTo(map);
 const icon=(n,edit)=>L.divIcon({className:'',html:`<div class="pin${edit?' edit':''}" style="width:32px;height:32px">${n}</div>`,iconSize:[32,32],iconAnchor:[16,16]});
 let editing=null,draft=null;
 
-function clearRoute(){lines.clearLayers();$('summary').textContent='';$('table').textContent=''}
+function clearRoute(){lines.clearLayers();$('summary').textContent='';$('times').replaceChildren();$('table').textContent=''}
 function stopEdit(){if(draft)draft.remove();draft=editing=null;$('editBar').hidden=true;render()}
 function setDraft(ll){
   ll=L.latLng(ll).wrap();
@@ -134,20 +137,37 @@ const coords=a=>a.map(s=>`${s.lng},${s.lat}`).join(';');
 async function osrm(path){const j=await get(trim(data.cfg.osrm)+path);if(j.code!=='Ok')throw new Error(j.message||j.code);return j}
 const fmt=(m,s)=>`${(m/1000).toFixed(1)} km, ${Math.round(s/60)} min`;
 
-$('route').onclick=async()=>{
+data.times={tIda:'',tVuelta:'',wait:'1',...data.times};
+for(const k of ['tIda','tVuelta','wait']){$(k).value=data.times[k];$(k).onchange=()=>{data.times[k]=$(k).value;clearRoute();persist()}}
+const hhmm=m=>{m=((Math.floor(m)%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
+let asked=0;
+async function show(back){
   const p=located();if(p.length<2)return say('Se necesitan al menos 2 paradas con pin.');
-  clearRoute();say('Calculando…');
+  if(back)p.reverse();
+  clearRoute();const mine=++asked;say('Calculando…');
   try{
-    const out=[];
-    for(const [pts,color,dash] of [[p,'#0b6e4f',null],[[p[p.length-1],p[0]],'#b23a6b','8 8']]){
-      const r=(await osrm(`/route/v1/driving/${coords(pts)}?overview=full&geometries=geojson`)).routes[0];
-      L.geoJSON(r.geometry,{style:{color,weight:5,dashArray:dash}}).addTo(lines);out.push(r);
+    const r=(await osrm(`/route/v1/driving/${coords(p)}?overview=full&geometries=geojson`)).routes[0];
+    if(mine!==asked)return;
+    clearRoute();
+    L.geoJSON(r.geometry,{style:{color:back?'#b23a6b':'#0b6e4f',weight:5}}).addTo(lines);
+    const wait=Math.max(0,+data.times.wait||0),n=p.length,t=data.times[back?'tVuelta':'tIda'];
+    const total=r.duration/60+wait*(n-2);
+    $('summary').textContent=`${back?'Regreso':'Ida'}: ${(r.distance/1000).toFixed(1)} km, ${Math.ceil(total)} min con esperas. Sin tráfico en vivo.`;
+    if(t){
+      const [h,m]=t.split(':').map(Number),end=h*60+m;
+      p.forEach((s,i)=>{
+        const rest=r.legs.slice(i).reduce((a,l)=>a+l.duration/60,0);
+        const at=end-rest-wait*(i===0?n-2:n-1-i);
+        $('times').append(el('li',`${hhmm(at)}  ${i===0?'Salida de':'Llegada a'} ${s.name}`));
+      });
     }
-    const [a,b]=out;
-    $('summary').textContent=`Ida (verde): ${fmt(a.distance,a.duration)}. Regreso (rosa): ${fmt(b.distance,b.duration)}. Total: ${fmt(a.distance+b.distance,a.duration+b.duration)}. Sin tráfico en vivo.`;
-    map.fitBounds(L.latLngBounds(p.map(s=>[s.lat,s.lng])),{padding:[30,30]});say('Ruta calculada.');
-  }catch(e){clearRoute();say('No se pudo calcular la ruta: '+e.message)}
-};
+    map.fitBounds(L.latLngBounds(p.map(s=>[s.lat,s.lng])),{padding:[30,30]});
+    const miss=data.stops.length-n;
+    say((t?'Horarios calculados.':'Escribe la hora de llegada para ver el horario de cada parada.')+(miss?` Quedaron fuera ${miss} paradas sin pin.`:''));
+  }catch(e){if(mine===asked){clearRoute();say('No se pudo calcular la ruta: '+e.message)}}
+}
+$('ida').onclick=()=>show(false);
+$('vuelta').onclick=()=>show(true);
 $('matrix').onclick=async()=>{
   const p=located();if(p.length<2)return say('Se necesitan al menos 2 paradas con pin.');
   try{
@@ -190,7 +210,7 @@ $('imp').onchange=async e=>{
   try{
     const d=JSON.parse(await e.target.files[0].text());
     if(!Array.isArray(d.stops)||!d.stops.every(valid))throw 0;
-    stopEdit();data.stops=d.stops;readFailed=false;clearRoute();persist();render();say(`Importadas ${d.stops.length} paradas.`);
+    stopEdit();data.stops=d.stops;Object.assign(data.times,d.times);for(const k in data.times)$(k).value=data.times[k];readFailed=false;clearRoute();persist();render();say(`Importadas ${d.stops.length} paradas.`);
   }catch{say('Ese archivo no es un respaldo válido.')}
   e.target.value='';
 };
