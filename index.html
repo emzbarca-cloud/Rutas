@@ -350,6 +350,7 @@ function syncLeafletFromNative(){if(syncingCamera||!nativeMap)return;syncingCame
 map.on('moveend zoomend rotateend',syncNativeFromLeaflet);
 nativeMap.on('moveend',syncLeafletFromNative);
 nativeMap.on('style.load',syncNativeFromLeaflet);
+nativeMap.on('style.load',()=>{ensureRouteLayers()});
 nativeMap.on('load',()=>{nativeMap.addControl(new maplibregl.NavigationControl({showCompass:false,visualizePitch:false}),'top-left');syncLeafletFromNative();nativeMap.resize()});
 nativeMap.on('click',e=>map.fire('click',{latlng:L.latLng(e.lngLat.lat,e.lngLat.lng),originalEvent:e.originalEvent}));
 nativeMap.on('dragstart',()=>map.fire('dragstart'));
