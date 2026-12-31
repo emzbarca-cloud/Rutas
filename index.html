@@ -507,19 +507,20 @@ async function plan(q){
   const num=(v,d)=>+String(v).replace(',','.')||d,c=data.cfg;
   const body={locations:q.map((x,i)=>({lat:x.lat,lon:x.lng,...(!i&&Number.isFinite(x.heading)?{heading:Math.round(x.heading)}:{}),type:i&&i<q.length-1?'break_through':'break'})),costing:'bus',costing_options:{bus:{height:num(c.alt,2.8),width:num(c.anc,2.1),length:num(c.lar,6.7)}}};
   const t=(await get(trim(c.vh)+'/route?json='+encodeURIComponent(JSON.stringify(body)))).trip;
+  if(!t||!Array.isArray(t.legs)||t.legs.length!==q.length-1)throw new Error('El servidor no devolvió un tramo válido entre cada par de puntos.');
   const legs=t.legs.map(l=>{
-    const shape=decode(l.shape);
+    const shape=decode(l.shape||'');
+    if(shape.length<2||shape.some(p=>!Number.isFinite(p[0])||!Number.isFinite(p[1])))throw new Error('El trazado recibido contiene coordenadas incompletas.');
     const steps=(l.maneuvers||[]).map(m=>{
       const a=Math.max(0,m.begin_shape_index||0),b=Math.min(shape.length-1,m.end_shape_index??a);
-      const coordinates=shape.slice(a,b+1);
-      const point=shape[a];
+      const coordinates=shape.slice(a,b+1),point=shape[a];
       return{distance:(m.length||0)*1000,duration:m.time||0,name:m.instruction||'Continúa por la ruta',maneuver:{location:point},geometry:{coordinates:coordinates.length?coordinates:[point]}};
     });
-    return{distance:l.summary.length*1000,duration:l.summary.time,steps:steps.length?steps:[{name:'Continúa por la ruta',maneuver:{location:shape[0]},geometry:{coordinates:shape}}]};
+    return{distance:(l.summary?.length||0)*1000,duration:l.summary?.time||0,steps:steps.length?steps:[{name:'Continúa por la ruta',maneuver:{location:shape[0]},geometry:{coordinates:shape}}],coordinates:shape};
   });
-  const all=legs.flatMap(l=>l.steps[0].geometry.coordinates);
-  const ends=[legs[0].steps[0].geometry.coordinates[0],...legs.map(l=>l.steps[0].geometry.coordinates.at(-1))];
-  return{waypoints:ends.map((e,i)=>({location:e,distance:geoDistanceMeters([q[i].lat,q[i].lng],[e[1],e[0]])})),routes:[{distance:t.summary.length*1000,duration:t.summary.time,legs,geometry:{type:'LineString',coordinates:all}}]};
+  const all=legs.flatMap((l,i)=>i?l.coordinates.slice(1):l.coordinates);
+  const ends=[legs[0].coordinates[0],...legs.map(l=>l.coordinates[l.coordinates.length-1])];
+  return{waypoints:ends.map((e,i)=>({location:e,distance:geoDistanceMeters([q[i].lat,q[i].lng],[e[1],e[0]])})),routes:[{distance:(t.summary?.length||0)*1000,duration:t.summary?.time||0,legs,geometry:{type:'LineString',coordinates:all}}]};
 }
 const fmt=(m,s)=>`${(m/1000).toFixed(1)} km, ${Math.round(s/60)} min`;
 function stepText(step){
@@ -548,6 +549,8 @@ async function show(back,quiet,pos,live){
     const cacheKey=routeCacheKey(q);let j;
     try{if(!navigator.onLine)throw new Error('offline');j=await plan(q);saveRoute(cacheKey,j)}
     catch(networkError){j=await getSavedRoute(cacheKey);if(!j)throw new Error(navigator.onLine?'No se pudo conectar al servidor y no existe un recorrido guardado para estos puntos.':'Sin conexión: no existe un recorrido previamente calculado para estos puntos.');say('Mostrando recorrido previamente guardado; no se ha recalculado.');}
+    if(!j||!Array.isArray(j.routes)||!j.routes[0]||!Array.isArray(j.routes[0].legs)||j.routes[0].legs.length!==q.length-1)throw new Error('El servidor devolvió una ruta incompleta; revisa los puntos y vuelve a calcular.');
+    if(j.routes[0].legs.some(leg=>!Array.isArray(leg.steps)||!leg.steps.some(step=>Array.isArray(step.geometry?.coordinates)&&step.geometry.coordinates.length>=2)))throw new Error('Uno de los tramos no contiene un trazado válido.');
     const r=j.routes[0];
     if(mine!==asked)return;
     clearRoute();
