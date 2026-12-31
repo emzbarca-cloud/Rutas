@@ -677,7 +677,8 @@ $('imp').onchange=async e=>{
 let dupOk=null,meLayer=L.layerGroup().addTo(map);
 let headingMode=false,lastHeading=null,lastGpsCenter=null,lastCameraAt=0,lastBearingAt=0,lastHeadingFix=null;
 let gpsMarker=null,gpsAccuracy=null,gpsAnimFrame=0,gpsFrom=null,gpsTarget=null,gpsFrameStart=0,gpsFrameDuration=700;
-let gpsHeadingSamples=[],lastGpsSpeed=0;
+let gpsHeadingSamples=[],lastGpsSpeed=0,followCamera=true;
+map.on('dragstart',()=>{followCamera=false;});
 const gpsArrow=L.divIcon({className:'',html:'<div style="width:30px;height:30px;border-radius:50%;background:#1677ff;border:3px solid white;box-shadow:0 1px 7px #0008;display:grid;place-items:center;color:white;font-size:19px;font-weight:900">▲</div>',iconSize:[30,30],iconAnchor:[15,15]});
 function updateGpsVisual(ll,acc){
   const now=performance.now(),target=L.latLng(ll[0],ll[1]);
@@ -743,7 +744,7 @@ function updateHeadingGps(ll,heading,speed,acc){
     lastHeading=smoothBearing(lastHeading,candidate,gpsValid?.22:.14);
   }
   // Camera follows at a measured cadence; the marker itself is interpolated at display rate.
-  if(acc<=45&&now-lastCameraAt>1100){
+  if(followCamera&&acc<=45&&now-lastCameraAt>1100){
     lastCameraAt=now;lastGpsCenter=ll;
     const z=Math.max(map.getZoom(),17);
     if(map.getZoom()<17)map.setZoom(z,{animate:false});
@@ -780,17 +781,19 @@ function locate(){return new Promise((ok,no)=>{
   if(!navigator.geolocation)return no(new Error('este equipo no tiene GPS disponible'));
   say('Buscando señal GPS…');
   navigator.geolocation.getCurrentPosition(g=>{
-    const {latitude:lat,longitude:lng,accuracy:acc}=g.coords;meLayer.clearLayers();
+    const {latitude:lat,longitude:lng,accuracy:acc}=g.coords;meLayer.clearLayers();gpsMarker=null;gpsAccuracy=null;gpsAnimFrame=0;gpsFrom=gpsTarget=null;
     L.circle([lat,lng],{radius:acc}).addTo(meLayer);L.circleMarker([lat,lng],{radius:7,fillOpacity:1}).addTo(meLayer);
     say(`GPS: precisión aproximada de ${Math.round(acc)} m.${acc>30?' Señal deficiente: sal a cielo abierto y actualiza.':''}`);ok({lat,lng,acc,heading:g.coords.heading});
   },e=>no(new Error(e.code===1?'permiso de ubicación denegado':'sin señal GPS')),{enableHighAccuracy:true,timeout:15000,maximumAge:0});
 })}
 $('here').onclick=()=>{
-  if(headingMode&&lastGpsCenter){
+  followCamera=true;
+  if(lastGpsCenter){
     map.setView(lastGpsCenter,Math.max(map.getZoom(),17),{animate:true,duration:.35});
+    say('Seguimiento GPS activado.');
     return;
   }
-  locate().then(m=>map.setView([m.lat,m.lng],17,{animate:true,duration:.35}))
+  locate().then(m=>{lastGpsCenter=[m.lat,m.lng];map.setView(lastGpsCenter,17,{animate:true,duration:.35})})
     .catch(e=>say('No se obtuvo la ubicación: '+e.message));
 };
 $('coordBtn').onclick=()=>{$('manual').hidden=false};
