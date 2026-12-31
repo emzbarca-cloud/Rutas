@@ -493,23 +493,52 @@ $('imp').onchange=async e=>{
   e.target.value='';
 };
 let dupOk=null,meLayer=L.layerGroup().addTo(map);
-let headingMode=false,lastHeading=null,lastGpsCenter=null;
+let headingMode=false,lastHeading=null,lastGpsCenter=null,lastCameraAt=0,lastBearingAt=0;
+function bearingBetween(a,b){
+  const r=Math.PI/180,lat1=a[0]*r,lat2=b[0]*r,dl=(b[1]-a[1])*r;
+  const y=Math.sin(dl)*Math.cos(lat2),x=Math.cos(lat1)*Math.sin(lat2)-Math.sin(lat1)*Math.cos(lat2)*Math.cos(dl);
+  return (Math.atan2(y,x)/r+360)%360;
+}
+function routeHeading(ll){
+  // Fallback while the phone has not supplied a reliable GPS course.
+  const target=cur&&cur.stop;
+  return target?bearingBetween(ll,[target.lat,target.lng]):null;
+}
 function setHeadingMode(on){
   headingMode=!!on;
   $('headingMode').setAttribute('aria-pressed',String(headingMode));
-  $('headingMode').title=headingMode?'Orientación GPS activa · tocar para norte arriba':'Orientación norte arriba · tocar para seguir dirección';
+  $('headingMode').title=headingMode?'Navegación activa · tocar para norte arriba':'Norte arriba · tocar para orientar según el recorrido';
   $('headingMode').textContent=headingMode?'➤':'N';
-  if(!headingMode){lastHeading=null;if(typeof map.resetNorth==='function')map.resetNorth({animate:true,duration:.35});}
-  else if(lastHeading!==null&&typeof map.setBearing==='function')map.setBearing(-lastHeading,{animate:true,duration:.35});
+  if(!headingMode){
+    lastHeading=null;lastGpsCenter=null;
+    if(typeof map.resetNorth==='function')map.resetNorth({animate:true,duration:.45});
+  }else if(lastHeading!==null&&typeof map.setBearing==='function'){
+    map.setBearing(-lastHeading,{animate:true,duration:.45});
+  }
 }
 $('headingMode').onclick=()=>setHeadingMode(!headingMode);
 function updateHeadingGps(ll,heading,speed,acc){
-  if(!headingMode)return;
-  if(acc<=50)map.panTo(ll,{animate:true,duration:.35});
-  if(!Number.isFinite(heading)||heading<0||acc>60)return;
-  // GPS heading is reliable mainly while moving; retain the last valid direction while stopped.
-  if(Number.isFinite(speed)&&speed>1.2)lastHeading=heading;
-  if(lastHeading!==null&&typeof map.setBearing==='function')map.setBearing(-lastHeading,{animate:true,duration:.35});
+  if(!headingMode||acc>80)return;
+  const now=Date.now();
+  // Keep the vehicle in the lower half of the screen, like a navigation camera.
+  if(acc<=50&&now-lastCameraAt>850){
+    lastCameraAt=now;lastGpsCenter=ll;
+    map.setView(ll,Math.max(map.getZoom(),17),{animate:false});
+    map.panBy([0,Math.round(-window.innerHeight*.16)],{animate:false});
+  }
+  // Prefer the real course while moving. At low speed use the direction of the next leg.
+  const gpsValid=Number.isFinite(heading)&&heading>=0&&Number.isFinite(speed)&&speed>1.0;
+  const candidate=gpsValid?heading:routeHeading(ll);
+  if(candidate===null||!Number.isFinite(candidate))return;
+  if(lastHeading===null)lastHeading=candidate;
+  else{
+    let delta=((candidate-lastHeading+540)%360)-180;
+    const alpha=gpsValid?.28:.12;
+    lastHeading=(lastHeading+delta*alpha+360)%360;
+  }
+  if(typeof map.setBearing==='function'&&now-lastBearingAt>250){
+    lastBearingAt=now;map.setBearing(-lastHeading,{animate:false});
+  }
 }
 function parse(a,b){const n=v=>/^-?\d+([.,]\d+)?$/.test(v||'')?+v.replace(',','.'):NaN,x=n(a),y=n(b);return Math.abs(x)<=90&&Math.abs(y)<=180?[x,y]:null}
 function locate(){return new Promise((ok,no)=>{
