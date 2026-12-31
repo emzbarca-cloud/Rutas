@@ -13,9 +13,13 @@
 @media(prefers-color-scheme:dark){:root{--bg:#10211c;--ink:#e6f0ec;--line:#33504655}}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
-body{display:grid;grid-template-rows:55% 45%;font:16px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
-#map{min-height:0}
-#panel{overflow:auto;padding:10px 12px calc(16px + env(safe-area-inset-bottom))}
+body{font:16px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+#map{height:100%}
+#top{position:fixed;z-index:1100;top:calc(8px + env(safe-area-inset-top));left:56px;right:8px;display:flex;gap:6px;align-items:flex-start}
+#top #msg{flex:1;margin:0;background:var(--bg);border-radius:8px;box-shadow:0 1px 6px #0006}
+#editBar{position:fixed;z-index:1100;left:8px;right:8px;bottom:calc(28px + env(safe-area-inset-bottom));justify-content:center}
+#editBar[hidden],#panel[hidden]{display:none}
+#panel{position:fixed;z-index:1050;left:0;right:0;bottom:0;max-height:70%;background:var(--bg);box-shadow:0 -2px 12px #0006;overflow:auto;padding:10px 12px calc(16px + env(safe-area-inset-bottom))}
 button,input{font:inherit;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:6px 12px}
 button.main{background:var(--go);color:#fff;border-color:var(--go)}
 .row{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap}
@@ -28,22 +32,21 @@ li small{display:block;margin-bottom:6px}
 .pin{display:grid;place-items:center;border-radius:50%;background:var(--go);color:#fff;border:3px solid #fff;font:700 14px system-ui;box-shadow:0 1px 4px #0007}
 .pin.edit{background:var(--sun);color:#000}
 pre{white-space:pre;overflow:auto;font-size:13px}
-@media(min-width:800px){body{grid-template:100% / 1fr 380px}}
+@media(min-width:800px){#panel{left:auto;top:64px;width:380px;max-height:none}}
 </style>
 </head>
 <body>
 <div id="map"></div>
-<main id="panel">
-<p id="msg" role="status">Agrega una parada y toca «Colocar pin».</p>
-<div class="row"><input id="name" placeholder="Nombre de la parada" aria-label="Nombre de la parada"><button class="main" id="add">Agregar parada</button></div>
+<div id="top"><p id="msg" role="status">Agrega una parada y toca «Colocar pin».</p><button class="main" id="menu" aria-expanded="false" aria-controls="panel">☰ Menú</button></div>
 <div class="row" id="editBar" hidden><button class="main" id="save">Guardar ubicación</button><button id="cancel">Cancelar</button></div>
+<main id="panel" hidden>
+<div class="row"><input id="name" placeholder="Nombre de la parada" aria-label="Nombre de la parada"><button class="main" id="add">Agregar parada</button></div>
 <div class="row"><input id="q" placeholder="Buscar calle, colonia o lugar" aria-label="Buscar"><button id="search">Buscar</button></div>
 <div id="results" class="row"></div>
-<div class="row"><label>Llegada ida <input type="time" id="tIda"></label><button class="main" id="ida">Ver ida</button></div>
-<div class="row"><label>Llegada regreso <input type="time" id="tVuelta"></label><button class="main" id="vuelta">Ver regreso</button></div>
+<div class="row"><label>Ida: llegar a las <input type="time" id="tIda"></label><button class="main" id="ida">Ver ida</button></div>
+<div class="row"><label>Regreso: llegar a las <input type="time" id="tVuelta"></label><button class="main" id="vuelta">Ver regreso</button></div>
 <div class="row"><label>Minutos de espera por parada <input type="number" id="wait" min="0" max="60" inputmode="numeric" style="width:5em"></label><button id="matrix">Tiempos entre paradas</button></div>
 <p id="summary"></p>
-<ol id="times"></ol>
 <ol id="list"></ol>
 <pre id="table"></pre>
 <details>
@@ -82,7 +85,9 @@ const lines=L.layerGroup().addTo(map);
 const icon=(n,edit)=>L.divIcon({className:'',html:`<div class="pin${edit?' edit':''}" style="width:32px;height:32px">${n}</div>`,iconSize:[32,32],iconAnchor:[16,16]});
 let editing=null,draft=null;
 
-function clearRoute(){lines.clearLayers();$('summary').textContent='';$('times').replaceChildren();$('table').textContent=''}
+function clearRoute(){lines.clearLayers();$('summary').textContent='';$('table').textContent=''}
+function menu(open){$('panel').hidden=!open;$('menu').setAttribute('aria-expanded',open)}
+$('menu').onclick=()=>menu($('panel').hidden);
 function stopEdit(){if(draft)draft.remove();draft=editing=null;$('editBar').hidden=true;render()}
 function setDraft(ll){
   ll=L.latLng(ll).wrap();
@@ -91,7 +96,7 @@ function setDraft(ll){
   draft.on('dragend',()=>say('Pin movido. Toca «Guardar ubicación».'));
 }
 function startEdit(s){
-  stopEdit();editing=s;$('editBar').hidden=false;
+  stopEdit();editing=s;menu(false);$('editBar').hidden=false;
   if(s.lat!==null){setDraft([s.lat,s.lng]);map.setView([s.lat,s.lng],17)}
   say(`Toca el mapa o arrastra el pin de «${s.name}» y después guarda.`);render();
 }
@@ -153,17 +158,12 @@ async function show(back){
     const wait=Math.max(0,+data.times.wait||0),n=p.length,t=data.times[back?'tVuelta':'tIda'];
     const total=r.duration/60+wait*(n-2);
     $('summary').textContent=`${back?'Regreso':'Ida'}: ${(r.distance/1000).toFixed(1)} km, ${Math.ceil(total)} min con esperas. Sin tráfico en vivo.`;
-    if(t){
-      const [h,m]=t.split(':').map(Number),end=h*60+m;
-      p.forEach((s,i)=>{
-        const rest=r.legs.slice(i).reduce((a,l)=>a+l.duration/60,0);
-        const at=end-rest-wait*(i===0?n-2:n-1-i);
-        $('times').append(el('li',`${hhmm(at)}  ${i===0?'Salida de':'Llegada a'} ${s.name}`));
-      });
-    }
     map.fitBounds(L.latLngBounds(p.map(s=>[s.lat,s.lng])),{padding:[30,30]});
     const miss=data.stops.length-n;
-    say((t?'Horarios calculados.':'Escribe la hora de llegada para ver el horario de cada parada.')+(miss?` Quedaron fuera ${miss} paradas sin pin.`:''));
+    let start='Escribe en el menú la hora de llegada para saber cuándo iniciar.';
+    if(t){const [h,m]=t.split(':').map(Number);start=`Inicia la ruta aprox. a las ${hhmm(h*60+m-total)}.`}
+    say(`${start} ${$('summary').textContent}`+(miss?` Quedaron fuera ${miss} paradas sin pin.`:''));
+    menu(false);
   }catch(e){if(mine===asked){clearRoute();say('No se pudo calcular la ruta: '+e.message)}}
 }
 $('ida').onclick=()=>show(false);
@@ -182,7 +182,7 @@ $('search').onclick=async()=>{
   if(!data.cfg.geo)return say('La búsqueda está desactivada. Actívala en «Configuración y respaldo».');
   try{
     const r=await geo(`/search?format=jsonv2&limit=5&countrycodes=mx&viewbox=-103.55,19.78,-103.38,19.63&q=${encodeURIComponent(q)}`);
-    $('results').replaceChildren(...r.map(x=>button(x.display_name,()=>{map.setView([+x.lat,+x.lon],17);if(editing)setDraft([+x.lat,+x.lon])})));
+    $('results').replaceChildren(...r.map(x=>button(x.display_name,()=>{menu(false);map.setView([+x.lat,+x.lon],17);if(editing)setDraft([+x.lat,+x.lon])})));
     say(r.length?'Elige un resultado.':'Sin resultados. Coloca el pin a mano.');
   }catch(e){say('No se pudo buscar: '+e.message)}
 };
