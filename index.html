@@ -571,9 +571,7 @@ function follow(){
   watchId=navigator.geolocation.watchPosition(async g=>{
     if(!trip)return unfollow();
     const {latitude:lat,longitude:lng,accuracy:acc,heading,speed}=g.coords,ll=[lat,lng];
-    meLayer.clearLayers();L.circle(ll,{radius:acc}).addTo(meLayer);
-    const arrow=L.divIcon({className:'',html:'<div style="width:30px;height:30px;border-radius:50%;background:#1677ff;border:3px solid white;box-shadow:0 1px 7px #0008;display:grid;place-items:center;color:white;font-size:19px;font-weight:900">▲</div>',iconSize:[30,30],iconAnchor:[15,15]});
-    L.marker(ll,{icon:arrow,keyboard:false,zIndexOffset:2000}).addTo(meLayer);
+    updateGpsVisual(ll,acc);
     updateHeadingGps(ll,heading,speed,acc);updateRouteProgress(ll,acc);
     if(navStop&&acc<=60){
       while(navManeuverIndex<navManeuvers.length-1){
@@ -678,20 +676,44 @@ $('imp').onchange=async e=>{
 };
 let dupOk=null,meLayer=L.layerGroup().addTo(map);
 let headingMode=false,lastHeading=null,lastGpsCenter=null,lastCameraAt=0,lastBearingAt=0,lastHeadingFix=null;
+let gpsMarker=null,gpsAccuracy=null,gpsAnimFrame=0,gpsFrom=null,gpsTarget=null,gpsFrameStart=0,gpsFrameDuration=700;
+let gpsHeadingSamples=[],lastGpsSpeed=0;
+const gpsArrow=L.divIcon({className:'',html:'<div style="width:30px;height:30px;border-radius:50%;background:#1677ff;border:3px solid white;box-shadow:0 1px 7px #0008;display:grid;place-items:center;color:white;font-size:19px;font-weight:900">▲</div>',iconSize:[30,30],iconAnchor:[15,15]});
+function updateGpsVisual(ll,acc){
+  const now=performance.now(),target=L.latLng(ll[0],ll[1]);
+  if(!gpsMarker){
+    gpsMarker=L.marker(target,{icon:gpsArrow,keyboard:false,zIndexOffset:2000}).addTo(meLayer);
+    gpsAccuracy=L.circle(target,{radius:Math.max(1,acc),color:'#1677ff',weight:1,opacity:.35,fillOpacity:.07}).addTo(meLayer);
+    gpsFrom=target;gpsTarget=target;gpsFrameStart=now;
+  }else{
+    gpsFrom=gpsMarker.getLatLng();gpsTarget=target;gpsFrameStart=now;
+    gpsFrameDuration=Math.max(350,Math.min(1100,Math.max(350,(Date.now()-lastGpsVisualAt)||700)));
+    gpsAccuracy.setLatLng(target);gpsAccuracy.setRadius(Math.max(1,acc));
+  }
+  lastGpsVisualAt=Date.now();
+  if(!gpsAnimFrame)gpsAnimFrame=requestAnimationFrame(animateGpsMarker);
+}
+let lastGpsVisualAt=0;
+function animateGpsMarker(now){
+  if(!gpsMarker||!gpsFrom||!gpsTarget){gpsAnimFrame=0;return}
+  const t=Math.max(0,Math.min(1,(now-gpsFrameStart)/gpsFrameDuration));
+  // Ease-out interpolation hides jumps between sparse GPS fixes without lagging excessively.
+  const eased=1-Math.pow(1-t,2);
+  const lat=gpsFrom.lat+(gpsTarget.lat-gpsFrom.lat)*eased;
+  const lng=gpsFrom.lng+(gpsTarget.lng-gpsFrom.lng)*eased;
+  gpsMarker.setLatLng([lat,lng]);
+  if(t<1)gpsAnimFrame=requestAnimationFrame(animateGpsMarker);
+  else gpsAnimFrame=0;
+}
 function bearingBetween(a,b){
   const r=Math.PI/180,lat1=a[0]*r,lat2=b[0]*r,dl=(b[1]-a[1])*r;
   const y=Math.sin(dl)*Math.cos(lat2),x=Math.cos(lat1)*Math.sin(lat2)-Math.sin(lat1)*Math.cos(lat2)*Math.cos(dl);
   return (Math.atan2(y,x)/r+360)%360;
 }
-function routeHeading(ll){
-  // Prefer the direction actually travelled, derived from consecutive GPS fixes.
-  // This works on phones that report heading=null in the geolocation API.
-  if(lastHeadingFix){
-    const moved=map.distance(lastHeadingFix,ll);
-    if(moved>=5&&moved<=120)return bearingBetween(lastHeadingFix,ll);
-  }
-  const target=cur&&cur.stop;
-  return target?bearingBetween(ll,[target.lat,target.lng]):null;
+function smoothBearing(current,target,alpha){
+  if(current===null||!Number.isFinite(current))return target;
+  const delta=((target-current+540)%360)-180;
+  return (current+delta*alpha+360)%360;
 }
 function setHeadingMode(on){
   headingMode=!!on;
@@ -699,54 +721,58 @@ function setHeadingMode(on){
   $('headingMode').title=headingMode?'Navegación activa · tocar para norte arriba':'Norte arriba · tocar para orientar según el recorrido';
   $('headingMode').textContent=headingMode?'➤':'N';
   if(!headingMode){
-    lastHeading=null;lastGpsCenter=null;lastHeadingFix=null;
-    if(typeof map.resetNorth==='function')map.resetNorth({animate:true,duration:.45});
+    lastHeading=null;gpsHeadingSamples=[];lastHeadingFix=null;
+    if(typeof map.resetNorth==='function')map.resetNorth({animate:true,duration:.35});
   }else if(lastHeading!==null&&typeof map.setBearing==='function'){
-    map.setBearing(-lastHeading,{animate:true,duration:.45});
+    map.setBearing(-lastHeading,{animate:true,duration:.35});
   }
 }
 $('headingMode').onclick=()=>setHeadingMode(!headingMode);
 function updateHeadingGps(ll,heading,speed,acc){
-  if(!headingMode||acc>80)return;
-  const now=Date.now();
-  // Keep the vehicle in the lower half of the screen, like a navigation camera.
-  if(acc<=50&&now-lastCameraAt>1400){
+  if(!headingMode||acc>55)return;
+  const now=Date.now(),gpsValid=Number.isFinite(heading)&&heading>=0&&Number.isFinite(speed)&&speed>1.2;
+  let candidate=null;
+  if(gpsValid){
+    candidate=heading;lastGpsSpeed=speed;
+  }else if(lastHeadingFix){
+    const moved=map.distance(lastHeadingFix,ll);
+    if(moved>=8&&moved<=100)candidate=bearingBetween(lastHeadingFix,ll);
+  }
+  if(acc<=30&&(!lastHeadingFix||map.distance(lastHeadingFix,ll)>=8))lastHeadingFix=ll;
+  if(candidate!==null){
+    lastHeading=smoothBearing(lastHeading,candidate,gpsValid?.22:.14);
+  }
+  // Camera follows at a measured cadence; the marker itself is interpolated at display rate.
+  if(acc<=45&&now-lastCameraAt>1100){
     lastCameraAt=now;lastGpsCenter=ll;
-    if(map.getZoom()<17)map.setZoom(17,{animate:false});
-    // Smoothly keep the GPS marker slightly below center, without snapping the map.
+    const z=Math.max(map.getZoom(),17);
+    if(map.getZoom()<17)map.setZoom(z,{animate:false});
     const target=map.project(L.latLng(ll)).add([0,Math.round(window.innerHeight*.12)]);
-    map.panTo(map.unproject(target),{animate:true,duration:.45,easeLinearity:.25,noMoveStart:true});
-  }
-  // GPS course is best when available. Otherwise derive direction from actual
-  // displacement between fixes; this is more reliable than aiming directly at the stop.
-  const gpsValid=Number.isFinite(heading)&&heading>=0&&Number.isFinite(speed)&&speed>.8;
-  let candidate=gpsValid?heading:routeHeading(ll);
-  if(acc<=35)lastHeadingFix=ll;
-  if(candidate===null||!Number.isFinite(candidate))return;
-  if(lastHeading===null)lastHeading=candidate;
-  else{
-    let delta=((candidate-lastHeading+540)%360)-180;
-    const alpha=gpsValid?.16:.20;
-    lastHeading=(lastHeading+delta*alpha+360)%360;
-  }
-  if(typeof map.setBearing==='function'&&now-lastBearingAt>420){
-    lastBearingAt=now;map.setBearing(-lastHeading,{animate:true,duration:.38});
+    map.panTo(map.unproject(target),{animate:true,duration:.28,easeLinearity:.3,noMoveStart:true});
+  }else lastGpsCenter=ll;
+  if(lastHeading!==null&&typeof map.setBearing==='function'&&now-lastBearingAt>280){
+    lastBearingAt=now;map.setBearing(-lastHeading,{animate:false});
   }
 }
 function updateRouteProgress(ll,acc){
-  if(!cur||!cur.fullPts||!cur.activeLine||acc>45||cur.fullPts.length<2)return;
-  const pts=cur.fullPts;let best=cur.progressIndex||0,bestDistance=Infinity;
-  // Search only forward so GPS jitter cannot repaint an already travelled section.
-  const end=Math.min(pts.length-1,best+90);
-  for(let i=Math.max(0,best-1);i<=end;i++){
-    const d=map.distance(ll,pts[i]);
-    if(d<bestDistance){bestDistance=d;best=i;}
+  if(!cur||!cur.fullPts||!cur.activeLine||acc>40||cur.fullPts.length<2)return;
+  const pts=cur.fullPts;let bestIndex=cur.progressIndex||0,bestT=0,bestDistance=Infinity;
+  const from=Math.max(0,bestIndex-1),to=Math.min(pts.length-1,bestIndex+45);
+  const p=map.latLngToLayerPoint(L.latLng(ll));
+  for(let i=from;i<to;i++){
+    const a=map.latLngToLayerPoint(pts[i]),b=map.latLngToLayerPoint(pts[i+1]);
+    const dx=b.x-a.x,dy=b.y-a.y,len2=dx*dx+dy*dy;
+    const t=len2?Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/len2)):0;
+    const d=Math.hypot(p.x-(a.x+t*dx),p.y-(a.y+t*dy));
+    if(d<bestDistance){bestDistance=d;bestIndex=i;bestT=t}
   }
-  if(bestDistance>55||best<=cur.progressIndex)return;
-  cur.progressIndex=best;
-  const remaining=pts.slice(best);
-  if(remaining.length>=2)cur.activeLine.setLatLngs([ll,...remaining.slice(1)]);
-  else cur.activeLine.setLatLngs([ll,pts[pts.length-1]]);
+  if(bestDistance>Math.max(42,acc*1.2)||bestIndex<cur.progressIndex)return;
+  if(bestIndex===cur.progressIndex&&bestT<(cur.progressT||0)+.025)return;
+  cur.progressIndex=bestIndex;cur.progressT=bestT;
+  const a=pts[bestIndex],b=pts[bestIndex+1];
+  const projected=L.latLng(a.lat+(b.lat-a.lat)*bestT,a.lng+(b.lng-a.lng)*bestT);
+  const remaining=[projected,...pts.slice(bestIndex+1)];
+  if(remaining.length>=2)cur.activeLine.setLatLngs(remaining);
 }
 function parse(a,b){const n=v=>/^-?\d+([.,]\d+)?$/.test(v||'')?+v.replace(',','.'):NaN,x=n(a),y=n(b);return Math.abs(x)<=90&&Math.abs(y)<=180?[x,y]:null}
 function locate(){return new Promise((ok,no)=>{
