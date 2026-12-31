@@ -149,11 +149,58 @@ body:has(#cloud:not([hidden])) #offlineStatus{display:none}
 }
 
 </style>
+<style>
+
+/* RUTAS EMZ COMPACT ACTION BAR v2 */
+#go{
+  left:10px;right:68px;bottom:calc(10px + env(safe-area-inset-bottom));
+  gap:5px;max-width:520px;
+}
+#acts{
+  display:flex;flex-wrap:nowrap;align-items:stretch;gap:6px;
+  width:100%;margin:0;
+}
+#acts #ok{
+  flex:1 1 58%;min-width:0;min-height:42px!important;height:42px;
+  padding:5px 10px;font-size:13px;line-height:1.15;
+  white-space:normal;overflow:hidden;text-overflow:ellipsis;
+}
+#acts #undo,#acts #end{
+  flex:0 1 21%;min-width:0;min-height:42px;height:42px;
+  padding:4px 7px;font-size:12px;line-height:1.1;
+}
+#start{min-height:42px;padding:0 15px;font-size:13px}
+#here{
+  right:12px;bottom:calc(66px + env(safe-area-inset-bottom));
+  width:46px;height:46px;min-height:46px;border-radius:50%;
+  background:#fff;color:#0b6e4f;border:2px solid #0b6e4f;
+  box-shadow:0 2px 9px #0004;font-size:23px;
+}
+#here:active{transform:scale(.94)}
+#headingMode{
+  right:12px;bottom:calc(120px + env(safe-area-inset-bottom));
+  width:46px;height:46px;min-height:46px;
+}
+@media(max-width:600px){
+  #go{left:9px;right:66px;bottom:calc(9px + env(safe-area-inset-bottom));gap:5px}
+  #acts{gap:5px}
+  #acts #ok{flex-basis:56%;font-size:12px;padding:4px 7px}
+  #acts #undo,#acts #end{flex-basis:22%;font-size:11px;padding:3px 4px}
+  #here{right:9px;bottom:calc(62px + env(safe-area-inset-bottom))}
+  #headingMode{right:9px;bottom:calc(115px + env(safe-area-inset-bottom))}
+}
+@media(max-width:380px){
+  #go{right:62px}
+  #acts #ok{font-size:11px}
+  #acts #undo,#acts #end{font-size:10px}
+}
+
+</style>
 </head>
 <body>
 <div id="map"></div>
 <div id="offlineStatus" data-state="online" role="status">● Online · Guardado local</div>
-<button id="here" aria-label="Ir a mi ubicación">◎</button>
+<button id="here" aria-label="Centrar mapa en mi ubicación" title="Centrar mapa en mi ubicación">◎</button>
 <button id="headingMode" aria-label="Activar orientación según GPS" aria-pressed="false" title="Orientación GPS">➤</button>
 <div id="top"><p id="msg" role="status">Agrega una parada y toca «Colocar pin».</p><button class="main" id="menu" aria-expanded="false" aria-controls="panel">☰ Menú</button></div>
 <div class="row" id="editBar" hidden><button class="main" id="save">Guardar ubicación</button><button id="cancel">Cancelar</button></div>
@@ -691,7 +738,14 @@ function locate(){return new Promise((ok,no)=>{
     say(`GPS: precisión aproximada de ${Math.round(acc)} m.${acc>30?' Señal deficiente: sal a cielo abierto y actualiza.':''}`);ok({lat,lng,acc,heading:g.coords.heading});
   },e=>no(new Error(e.code===1?'permiso de ubicación denegado':'sin señal GPS')),{enableHighAccuracy:true,timeout:15000,maximumAge:0});
 })}
-$('here').onclick=()=>locate().then(m=>map.setView([m.lat,m.lng],17)).catch(e=>say('No se obtuvo la ubicación: '+e.message));
+$('here').onclick=()=>{
+  if(headingMode&&lastGpsCenter){
+    map.setView(lastGpsCenter,Math.max(map.getZoom(),17),{animate:true,duration:.35});
+    return;
+  }
+  locate().then(m=>map.setView([m.lat,m.lng],17,{animate:true,duration:.35}))
+    .catch(e=>say('No se obtuvo la ubicación: '+e.message));
+};
 $('coordBtn').onclick=()=>{$('manual').hidden=false};
 $('hide').onclick=()=>{$('manual').hidden=true};
 $('gps').onclick=()=>locate().then(m=>{$('lat').value=m.lat.toFixed(6);$('lng').value=m.lng.toFixed(6)}).catch(e=>say('No se obtuvo la ubicación: '+e.message));
