@@ -329,7 +329,7 @@ function stepText(step){
   const m=step.maneuver||{},type=m.type||'';
   const mod=(m.modifier||'').replace(/-/g,' ');
   const street=step.name||'';
-  const action=({turn:'Gira','new name':'Continúa',merge:'Incorpórate',fork:'Mantente',on ramp:'Toma la incorporación',off ramp:'Toma la salida',roundabout:'Entra a la glorieta',rotary:'Entra a la glorieta',depart:'Inicia',arrive:'Has llegado'})[type]||'Continúa';
+  const action=({turn:'Gira','new name':'Continúa',merge:'Incorpórate',fork:'Mantente','on ramp':'Toma la incorporación','off ramp':'Toma la salida',roundabout:'Entra a la glorieta',rotary:'Entra a la glorieta',depart:'Inicia',arrive:'Has llegado'})[type]||'Continúa';
   return [action,mod,street].filter(Boolean).join(' ').trim();
 }
 
