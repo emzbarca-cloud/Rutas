@@ -963,7 +963,7 @@ async function updateStorageUsage(){
 updateStorageUsage();
 $('deleteMaps').onclick=async()=>{
   if(!confirm('¿Eliminar todos los mapas descargados? Tus paradas y rutas no se eliminarán.'))return;
-  const keys=await caches.keys();for(const k of keys)if(k.startsWith(TILE_CACHE_PREFIX))await caches.delete(k);
+  const keys=await caches.keys();for(const k of keys)if(k.startsWith(TILE_CACHE_PREFIX))await caches.delete(k);await caches.delete('rutas-emz-openfreemap-v1');
   if(db){const tx=db.transaction('mapPacks','readwrite');tx.objectStore('mapPacks').clear()}
   $('mapPacks').textContent='Mapas offline eliminados.';updateStorageUsage();
 };
