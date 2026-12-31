@@ -4,7 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<title>Paradas y rutas</title>
+<meta name="theme-color" content="#0b6e4f">
+<meta name="description" content="Rutas EMZ: gestión de paradas, GPS y recorridos en campo.">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icons/icon-192.png">
+<title>Rutas EMZ</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.css">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.css">
@@ -42,6 +46,12 @@ table{border-collapse:collapse;font-size:13px;white-space:nowrap}td,th{border:1p
 #pick{margin:0}#pick button{flex:1}#editBar:not([hidden])~#go{display:none}
 #cloud{align-self:flex-start;background:var(--bg);border-radius:22px;padding:8px 16px;box-shadow:0 3px 12px #0005;text-align:center}
 #cloud b{display:block;font-size:24px}
+#offlineStatus{position:fixed;z-index:1200;right:8px;top:calc(54px + env(safe-area-inset-top));padding:5px 9px;border-radius:18px;background:var(--bg);box-shadow:0 1px 6px #0005;font-size:12px}
+#offlineStatus[data-state="offline"]{border:1px solid #b23a6b}
+#offlineStatus[data-state="online"]{border:1px solid #0b6e4f}
+#offlineTools{border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0}
+#offlineTools input{max-width:100%}#offlineTools small{display:block;opacity:.8}
+
 [hidden]{display:none!important}
 .sub>summary,.opt>summary{min-height:44px;padding:10px;cursor:pointer}
 .sub>summary{border:1px solid var(--line);border-radius:8px;margin-bottom:8px;font-weight:700}#addBox>summary{background:var(--go);color:#fff}
@@ -51,6 +61,7 @@ table{border-collapse:collapse;font-size:13px;white-space:nowrap}td,th{border:1p
 </head>
 <body>
 <div id="map"></div>
+<div id="offlineStatus" data-state="online" role="status">● Online · Guardado local</div>
 <button id="here" aria-label="Ir a mi ubicación">◎</button>
 <div id="top"><p id="msg" role="status">Agrega una parada y toca «Colocar pin».</p><button class="main" id="menu" aria-expanded="false" aria-controls="panel">☰ Menú</button></div>
 <div class="row" id="editBar" hidden><button class="main" id="save">Guardar ubicación</button><button id="cancel">Cancelar</button></div>
@@ -77,6 +88,16 @@ table{border-collapse:collapse;font-size:13px;white-space:nowrap}td,th{border:1p
 <p>Rutas para la Transit: servidor Valhalla (vacío = usar OSRM de automóvil)</p><div class="row"><input id="vh" aria-label="Servidor Valhalla"></div>
 <p>Medidas en metros: alto, ancho y largo</p><div class="row"><input id="alt" inputmode="decimal" aria-label="Alto"><input id="anc" inputmode="decimal" aria-label="Ancho"><input id="lar" inputmode="decimal" aria-label="Largo"></div>
 <div class="row"><button id="apply">Guardar configuración</button><button id="exp">Exportar respaldo</button><label>Importar respaldo <input type="file" id="imp" accept=".json"></label></div>
+<section id="offlineTools">
+<strong>Modo sin conexión</strong>
+<p><small>Los puntos y configuraciones se guardan localmente. Para descargar mapas, configura un proveedor que autorice expresamente el almacenamiento offline.</small></p>
+<div class="row"><label>Zoom mínimo <input id="offlineMinZoom" type="number" min="1" max="18" value="12" style="width:5em"></label><label>Zoom máximo <input id="offlineMaxZoom" type="number" min="1" max="19" value="15" style="width:5em"></label></div>
+<div class="row"><button id="estimateMap">Estimar zona visible</button><button class="main" id="downloadMap">Descargar zona visible</button></div>
+<p id="mapEstimate" role="status">Selecciona una zona en el mapa para estimar sus teselas.</p>
+<div class="row"><button id="listMaps">Actualizar mapas guardados</button><button id="deleteMaps">Eliminar mapas offline</button></div>
+<div id="mapPacks" aria-live="polite"></div><p id="storageUsage"><small>Calculando almacenamiento…</small></p>
+<p><small>OpenStreetMap estándar no permite descargas masivas ni uso offline desde su servidor público. No se habilitan descargas para tile.openstreetmap.org. La descarga requiere un proveedor compatible con CORS y permiso explícito para almacenamiento offline.</small></p>
+</section>
 </details>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -86,20 +107,70 @@ const $=id=>document.getElementById(id), KEY='paradas-v1';
 const say=t=>$('msg').textContent=t;
 let data={stops:[],cfg:{tiles:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',attr:'© colaboradores de OpenStreetMap',osrm:'https://router.project-osrm.org',geo:'',vh:'https://valhalla1.openstreetmap.de',alt:'2.8',anc:'2.1',lar:'6.7'}};
 const valid=s=>s&&typeof s.name==='string'&&(s.lat===null&&s.lng===null||Number.isFinite(s.lat)&&Number.isFinite(s.lng)&&Math.abs(s.lat)<=90&&Math.abs(s.lng)<=180);
-let readFailed=false;
-try{const raw=localStorage.getItem(KEY);if(raw){const d=JSON.parse(raw);if(!d.stops.every(valid))throw 0;data={stops:d.stops,cfg:{...data.cfg,...d.cfg},times:{...d.times}}}}
+let readFailed=false,localDataLoaded=false;
+try{const raw=localStorage.getItem(KEY);if(raw){const d=JSON.parse(raw);if(!d.stops.every(valid))throw 0;data={stops:d.stops,cfg:{...data.cfg,...d.cfg},times:{...d.times}};localDataLoaded=true}}
 catch{readFailed=true;say('No se pudieron leer los datos guardados. No se sobrescribirán; importa un respaldo.')}
 function persist(){
   if(readFailed)return false;
-  try{localStorage.setItem(KEY,JSON.stringify(data));return true}catch{say('No se pudo guardar en este dispositivo. Exporta un respaldo.');return false}
+  try{localStorage.setItem(KEY,JSON.stringify(data));if(db)idbPut('app-data',data);return true}catch{say('No se pudo guardar en este dispositivo. Exporta un respaldo.');return false}
+}
+// IndexedDB es el almacenamiento principal duradero; localStorage se conserva como
+// respaldo compatible con versiones anteriores y para no romper el flujo síncrono original.
+const DB_NAME='rutas-emz-db',DB_VERSION=2;
+let dbReady=null,db=null,idbError=false;
+function openDB(){
+  if(!('indexedDB' in window))return Promise.reject(new Error('IndexedDB no está disponible'));
+  return new Promise((resolve,reject)=>{
+    const req=indexedDB.open(DB_NAME,DB_VERSION);
+    req.onupgradeneeded=()=>{const d=req.result;if(!d.objectStoreNames.contains('records'))d.createObjectStore('records',{keyPath:'key'});if(!d.objectStoreNames.contains('mapPacks'))d.createObjectStore('mapPacks',{keyPath:'id'});if(!d.objectStoreNames.contains('routes'))d.createObjectStore('routes',{keyPath:'key'})};
+    req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||new Error('No se pudo abrir IndexedDB'));
+  });
+}
+function idbPut(key,value){if(!db)return;try{const tx=db.transaction('records','readwrite');tx.objectStore('records').put({key,value,updatedAt:new Date().toISOString()});tx.onerror=()=>{idbError=true;updateOfflineStatus()}}catch(e){idbError=true;updateOfflineStatus()}}
+function idbGet(key){return new Promise((resolve,reject)=>{const r=db.transaction('records').objectStore('records').get(key);r.onsuccess=()=>resolve(r.result?.value);r.onerror=()=>reject(r.error)})}
+function routeCacheKey(points){return [data.cfg.vh?'valhalla':'osrm',data.cfg.vh||data.cfg.osrm,...points.map(p=>`${Number(p.lat).toFixed(6)},${Number(p.lng).toFixed(6)}`)].join('|')}
+function getSavedRoute(key){return new Promise((resolve,reject)=>{if(!db)return resolve(null);const r=db.transaction('routes').objectStore('routes').get(key);r.onsuccess=()=>resolve(r.result?.value||null);r.onerror=()=>reject(r.error)})}
+function saveRoute(key,value){if(!db)return;try{const tx=db.transaction('routes','readwrite');tx.objectStore('routes').put({key,value,updatedAt:new Date().toISOString()});tx.onerror=()=>{idbError=true;updateOfflineStatus()}}catch{ idbError=true;updateOfflineStatus() }}
+function updateOfflineStatus(){const el=$('offlineStatus');if(!el)return;const online=navigator.onLine;el.dataset.state=online?'online':'offline';el.textContent=(online?'● Online':'● Offline')+(idbError?' · Revisar almacenamiento':' · Guardado local')}
+window.addEventListener('online',updateOfflineStatus);window.addEventListener('offline',updateOfflineStatus);
+function initStorage(){
+  dbReady=openDB().then(async d=>{
+    db=d;
+    const saved=await idbGet('app-data');
+    const savedTrip=await idbGet('trip');if(!trip&&savedTrip&&Array.isArray(savedTrip.done))trip=savedTrip;
+    if(saved&&saved.stops&&Array.isArray(saved.stops)&&saved.stops.every(valid)&&(!localDataLoaded||readFailed)){
+      // Recuperar desde IDB si localStorage no existe o no pudo leerse; nunca pisar datos locales válidos.
+      data={stops:saved.stops,cfg:{...data.cfg,...saved.cfg},times:{...data.times,...saved.times}};readFailed=false;
+    }else if(!readFailed){idbPut('app-data',data)}
+    if(trip&&!savedTrip)idbPut('trip',trip);
+    if(typeof render==='function')render();
+    if(typeof refresh==='function'&&!trip)refresh();else if(trip&&located().length>1)show(trip.back);
+    return d;
+  }).catch(e=>{idbError=true;updateOfflineStatus();say('IndexedDB no disponible; se mantiene el respaldo local. '+e.message)});
+  updateOfflineStatus();
 }
 
 const map=L.map('map',{maxZoom:19}).setView([19.7047,-103.4617],14);
 let base;
+const TILE_CACHE_PREFIX='rutas-emz-tiles-';
+const OfflineTileLayer=L.GridLayer.extend({
+  createTile(coords,done){
+    const tile=document.createElement('img');tile.alt='';tile.setAttribute('role','presentation');
+    const url=L.Util.template(this._url,{s:'a',x:coords.x,y:coords.y,z:coords.z});
+    const cacheName=TILE_CACHE_PREFIX+tileProviderKey();
+    caches.open(cacheName).then(async cache=>{
+      const cached=await cache.match(url);
+      if(cached){const blob=await cached.blob();tile.src=URL.createObjectURL(blob);tile.onload=()=>{URL.revokeObjectURL(tile.src);done(null,tile)};tile.onerror=()=>done(new Error('No se pudo mostrar una tesela guardada'),tile);return}
+      tile.onload=()=>done(null,tile);tile.onerror=()=>done(new Error('Tesela no disponible'),tile);tile.src=url;
+    }).catch(()=>{tile.onload=()=>done(null,tile);tile.onerror=()=>done(new Error('Tesela no disponible'),tile);tile.src=url});
+    return tile;
+  }
+});
+function tileProviderKey(){return encodeURIComponent(data.cfg.tiles).replace(/%/g,'_').slice(0,100)}
 function setBase(){
   if(base)base.remove();
   const a=document.createElement('span');a.textContent=data.cfg.attr;
-  base=L.tileLayer(data.cfg.tiles,{maxZoom:19,attribution:a.innerHTML,referrerPolicy:'strict-origin-when-cross-origin'}).addTo(map);
+  base=new OfflineTileLayer(data.cfg.tiles,{maxZoom:19,attribution:a.innerHTML,referrerPolicy:'strict-origin-when-cross-origin'}).addTo(map);
 }
 const cluster=L.markerClusterGroup({disableClusteringAtZoom:16,maxClusterRadius:40}).addTo(map);
 const lines=L.layerGroup().addTo(map);
@@ -203,7 +274,10 @@ async function show(back,quiet,pos,live){
   try{
     let q=p;
     if($('fromMe').checked){const me=pos||await locate();q=[{name:'Mi ubicación',...me},...p]}
-    const j=await plan(q),r=j.routes[0];
+    const cacheKey=routeCacheKey(q);let j;
+    try{if(!navigator.onLine)throw new Error('offline');j=await plan(q);saveRoute(cacheKey,j)}
+    catch(networkError){j=await getSavedRoute(cacheKey);if(!j)throw new Error(navigator.onLine?'No se pudo conectar al servidor y no existe un recorrido guardado para estos puntos.':'Sin conexión: no existe un recorrido previamente calculado para estos puntos.');say('Mostrando recorrido previamente guardado; no se ha recalculado.');}
+    const r=j.routes[0];
     if(mine!==asked)return;
     clearRoute();
     const COL=['#d7191c','#1f62d0','#e66f00','#7b2fbe','#00875a','#c2187a','#007c91','#8d4a1e','#222222','#8a7a00'];
@@ -284,7 +358,7 @@ function follow(){
 }
 const TKEY=KEY+'-viaje';let trip=null;
 try{const t=JSON.parse(localStorage.getItem(TKEY));if(t&&Array.isArray(t.done))trip=t}catch{}
-const saveTrip=()=>{try{localStorage.setItem(TKEY,JSON.stringify(trip))}catch{say('No se pudo guardar el avance. No cierres la página.')}};
+const saveTrip=()=>{try{localStorage.setItem(TKEY,JSON.stringify(trip));if(db)idbPut('trip',trip)}catch{say('No se pudo guardar el avance. Exporta un respaldo.')}};
 $('end').onclick=()=>{
   if($('end').textContent==='Terminar'&&!$('ok').disabled){$('end').textContent='¿Terminar?';return}
   trip=null;try{localStorage.removeItem(TKEY)}catch{}
@@ -394,9 +468,42 @@ function refresh(){
   const route=box('routeBox','Ruta y horarios',rowOf('tIda'),rowOf('tVuelta'),rowOf('wait'),rowOf('pins'),rowOf('matrix'),$('detail'),$('table'));
   $('panel').prepend(add,$('summary'),route,$('list'));
 }
+// Paquetes cartográficos: descarga explícita únicamente desde proveedores autorizados.
+function tileXY(lat,lon,z){const n=2**z,rad=lat*Math.PI/180;return{x:Math.floor((lon+180)/360*n),y:Math.floor((1-Math.asinh(Math.tan(rad))/Math.PI)/2*n)}}
+function tilesForBounds(bounds,z){const nw=tileXY(bounds.getNorth(),bounds.getWest(),z),se=tileXY(bounds.getSouth(),bounds.getEast(),z),out=[];for(let x=nw.x;x<=se.x;x++)for(let y=nw.y;y<=se.y;y++)out.push({x,y,z});return out}
+function mapPlan(){const min=Math.max(1,Math.min(18,+$('offlineMinZoom').value||12)),max=Math.max(min,Math.min(19,+$('offlineMaxZoom').value||15)),bounds=map.getBounds(),all=[];for(let z=min;z<=max;z++)all.push(...tilesForBounds(bounds,z));return{min,max,bounds,count:all.length,tiles:all}}
+function mapEstimate(){const p=mapPlan();$('mapEstimate').textContent=`Zona visible · zoom ${p.min}–${p.max}: ${p.count} teselas estimadas. Almacenamiento aproximado: ${(p.count*25/1024).toFixed(1)} MB (estimación; depende del proveedor).` ;return p}
+$('estimateMap').onclick=mapEstimate;
+$('downloadMap').onclick=async()=>{
+  const provider=data.cfg.tiles.trim(),host=(()=>{try{return new URL(provider).hostname}catch{return''}})();
+  if(!navigator.onLine)return say('Conéctate a Internet para descargar un mapa.');
+  if(!provider.startsWith('https://')||!host)return say('El proveedor de teselas debe usar HTTPS.');
+  if(host==='tile.openstreetmap.org'||host.endsWith('.tile.openstreetmap.org'))return say('El servidor público estándar de OpenStreetMap no permite descargas masivas ni paquetes offline. Configura un proveedor que lo autorice.');
+  if(!confirm('Confirma que el proveedor de teselas autoriza expresamente la descarga y el almacenamiento offline de esta zona. ¿Continuar?'))return;
+  const p=mapEstimate();if(p.count>1800)return say(`La zona contiene ${p.count} teselas. Reduce el área o el rango de zoom (máximo 1,800 por descarga).`);
+  const cache=await caches.open(TILE_CACHE_PREFIX+tileProviderKey());let ok=0,fail=0;
+  $('downloadMap').disabled=true;
+  try{for(let i=0;i<p.tiles.length;i++){
+    const t=p.tiles[i],url=L.Util.template(provider,{s:'a',x:t.x,y:t.y,z:t.z});
+    try{const response=await fetch(url,{mode:'cors'});if(!response.ok||!response.type.includes('basic')&&!response.type.includes('cors'))throw new Error('respuesta no almacenable');await cache.put(url,response.clone());ok++}catch{fail++}
+    if(i%10===0)$('mapEstimate').textContent=`Descargando ${i+1}/${p.count} · ${ok} guardadas · ${fail} fallidas…`;
+  }}finally{$('downloadMap').disabled=false}
+  const pack={id:tileProviderKey()+'-'+Date.now(),provider,tiles:ok,failed:fail,bounds:{north:p.bounds.getNorth(),south:p.bounds.getSouth(),east:p.bounds.getEast(),west:p.bounds.getWest()},minZoom:p.min,maxZoom:p.max,createdAt:new Date().toISOString()};
+  if(db)try{const tx=db.transaction('mapPacks','readwrite');tx.objectStore('mapPacks').put(pack)}catch{}
+  $('mapEstimate').textContent=`Descarga finalizada: ${ok} teselas guardadas, ${fail} fallidas. ${fail?'La cobertura puede ser parcial.':'Zona disponible en caché.'}`;listMapPacks();
+};
+async function listMapPacks(){const out=$('mapPacks');out.textContent='';if(!db){out.textContent='La lista de paquetes se habilitará cuando IndexedDB esté listo.';return}try{const tx=db.transaction('mapPacks'),req=tx.objectStore('mapPacks').getAll();req.onsuccess=()=>{const packs=req.result||[];out.textContent=packs.length?packs.map(p=>`${p.createdAt.slice(0,10)} · zoom ${p.minZoom}–${p.maxZoom} · ${p.tiles} teselas (${p.failed} fallidas)`).join('\n'):'No hay zonas registradas.';out.style.whiteSpace='pre-line'}}catch{out.textContent='No se pudo consultar el almacenamiento.'}}
+$('listMaps').onclick=listMapPacks;
+async function updateStorageUsage(){const out=$('storageUsage');if(!navigator.storage?.estimate){out.textContent='El navegador no ofrece estimación de almacenamiento.';return}try{const e=await navigator.storage.estimate();const used=(e.usage||0)/1048576,total=(e.quota||0)/1048576;out.textContent=`Almacenamiento del sitio: ${used.toFixed(1)} MB usados de ${total.toFixed(0)} MB disponibles (estimación del navegador).`}catch{out.textContent='No se pudo consultar el almacenamiento.'}}
+updateStorageUsage();
+$('deleteMaps').onclick=async()=>{if(!confirm('¿Eliminar todos los mapas descargados? No se eliminarán tus paradas ni configuraciones.'))return;const keys=await caches.keys();for(const k of keys)if(k.startsWith(TILE_CACHE_PREFIX))await caches.delete(k);if(db){const tx=db.transaction('mapPacks','readwrite');tx.objectStore('mapPacks').clear()}$('mapPacks').textContent='Mapas offline eliminados.'};
+// Registro PWA con rutas relativas al subdirectorio /Rutas/.
+if('serviceWorker' in navigator&&location.protocol==='https:')window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{scope:'./'}).then(()=>say('Rutas EMZ lista. Los recursos se preparan para uso sin conexión.')).catch(e=>say('No se pudo registrar el modo offline: '+e.message)));
+initStorage();
 setBase();render();
 if(!trip)refresh();
 if(trip&&located().length>1)show(trip.back);
+updateOfflineStatus();
 </script>
 </body>
 </html>
