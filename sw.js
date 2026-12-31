@@ -6,6 +6,7 @@ const CDN=[
 'https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.js',
 'https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.css',
 'https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.css'
+,'https://unpkg.com/pmtiles@4.5.0/dist/pmtiles.js','https://unpkg.com/protomaps-leaflet@4.0.1/dist/protomaps-leaflet.js'
 ];
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const cache=await caches.open(CACHE);await cache.addAll(CORE);
