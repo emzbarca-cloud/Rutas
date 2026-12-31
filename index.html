@@ -773,6 +773,7 @@ function updateHeadingGps(ll,heading,speed,acc){
     const current=navBearingTo===null?candidate:navBearingTo;
     navBearingFrom=navDisplayedBearing===null?current:navDisplayedBearing;
     navBearingTo=smoothBearing(current,candidate,gpsValid?.28:.16);
+    if(gpsMarker)navPosFrom=gpsMarker.getLatLng();
     navFrameStart=performance.now();navDuration=Math.max(300,Math.min(1500,now-navLastFixAt||700));
     lastHeading=navBearingTo;
     if(!navFrame)navFrame=requestAnimationFrame(animateNavigationFrame);
