@@ -407,7 +407,7 @@ function follow(){
     const {latitude:lat,longitude:lng,accuracy:acc,heading,speed}=g.coords,ll=[lat,lng];
     meLayer.clearLayers();L.circle(ll,{radius:acc}).addTo(meLayer);
     const arrow=L.divIcon({className:'',html:'<div style="width:30px;height:30px;border-radius:50%;background:#1677ff;border:3px solid white;box-shadow:0 1px 7px #0008;display:grid;place-items:center;color:white;font-size:19px;font-weight:900">▲</div>',iconSize:[30,30],iconAnchor:[15,15]});
-    L.marker(ll,{icon,keyboard:false,zIndexOffset:2000}).addTo(meLayer);
+    L.marker(ll,{icon:arrow,keyboard:false,zIndexOffset:2000}).addTo(meLayer);
     updateHeadingGps(ll,heading,speed,acc);
     if(!cur||acc>40||map.distance(ll,[cur.stop.lat,cur.stop.lng])<60){away=0;return}
     away=!cur.line||offRoute(ll,cur.line)>Math.max(60,acc*2)?away+1:0;
