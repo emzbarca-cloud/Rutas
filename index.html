@@ -275,6 +275,11 @@ const valid=s=>s&&typeof s.name==='string'&&(s.lat===null&&s.lng===null||Number.
 let readFailed=false,localDataLoaded=false;
 try{const raw=localStorage.getItem(KEY);if(raw){const d=JSON.parse(raw);if(!d.stops.every(valid))throw 0;data={stops:d.stops,cfg:{...data.cfg,...d.cfg},times:{...d.times}};localDataLoaded=true}}
 catch{readFailed=true;say('No se pudieron leer los datos guardados. No se sobrescribirán; importa un respaldo.')}
+// Migra únicamente el proveedor predeterminado anterior; respeta URLs personalizadas del usuario.
+if(data.cfg.tiles==='https://tile.openstreetmap.org/{z}/{x}/{y}.png'){
+  data.cfg.tiles='https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png';
+  data.cfg.attr='© OpenStreetMap contributors © CARTO';
+}
 function persist(){
   if(readFailed)return false;
   try{localStorage.setItem(KEY,JSON.stringify(data));if(db)idbPut('app-data',data);return true}catch{say('No se pudo guardar en este dispositivo. Exporta un respaldo.');return false}
