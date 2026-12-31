@@ -1,4 +1,4 @@
-const CACHE='rutas-emz-shell-v20';
+const CACHE='rutas-emz-shell-v21';
 const CORE=['./','./index.html','./manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png','./icons/icon-512-maskable.png'];
 const CDN=[
 'https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js',
