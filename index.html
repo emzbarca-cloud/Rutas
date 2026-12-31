@@ -59,6 +59,96 @@ table{border-collapse:collapse;font-size:13px;white-space:nowrap}td,th{border:1p
 #summary:empty::before{content:"Marca al menos 2 puntos para calcular el tiempo."}
 .head{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:700}#list .head input{width:24px;height:24px;min-height:0;margin:0;flex:none}
 </style>
+<style>
+
+/* RUTAS EMZ RESPONSIVE NAV LAYOUT v1
+   Zonas separadas: cabecera, estado, instrucciones y controles. */
+#top{
+  z-index:1250;left:10px;right:10px;top:calc(8px + env(safe-area-inset-top));
+  align-items:stretch;gap:8px;
+}
+#top #msg{min-width:0;max-width:none;overflow-wrap:anywhere}
+#top #menu{flex:0 0 auto;white-space:nowrap}
+#offlineStatus{
+  z-index:1150;top:calc(58px + env(safe-area-inset-top));right:12px;left:auto;
+  max-width:calc(100vw - 24px);font-size:11px;padding:4px 8px;
+}
+#cloud{
+  position:fixed;z-index:1120;top:calc(94px + env(safe-area-inset-top));
+  left:50%;right:auto;bottom:auto;transform:translateX(-50%);
+  width:min(360px,calc(100vw - 24px));max-width:360px;
+  max-height:24dvh;overflow:auto;
+  border-radius:15px;padding:9px 13px;
+  box-shadow:0 5px 22px #0003;
+}
+#cloud #due{font-size:15px}
+#cloud #navDistance{font-size:23px}
+#go{
+  z-index:1080;left:12px;right:76px;
+  bottom:calc(12px + env(safe-area-inset-bottom));
+  max-width:430px;gap:7px;
+}
+#acts{gap:6px}
+#ok{min-height:48px!important}
+#undo,#end{min-height:40px}
+#here,#headingMode{z-index:1090;right:12px;width:48px;height:48px}
+#here{bottom:calc(14px + env(safe-area-inset-bottom))}
+#headingMode{bottom:calc(72px + env(safe-area-inset-bottom))}
+#editBar{
+  z-index:1300;left:12px;right:12px;
+  bottom:calc(12px + env(safe-area-inset-bottom));
+  background:var(--bg);padding:7px;border-radius:14px;
+  box-shadow:0 2px 14px #0004;
+}
+#panel{
+  z-index:1400;overscroll-behavior:contain;
+  scrollbar-gutter:stable; -webkit-overflow-scrolling:touch;
+}
+body:has(#cloud:not([hidden])) #offlineStatus{display:none}
+@media(max-width:600px){
+  #top{left:8px;right:8px;gap:6px}
+  #top #msg{font-size:12px;line-height:1.3;padding:6px}
+  #top #menu{min-height:40px;padding:5px 10px;font-size:13px}
+  #offlineStatus{top:calc(55px + env(safe-area-inset-top));right:10px}
+  #cloud{
+    top:calc(91px + env(safe-area-inset-top));
+    width:min(350px,calc(100vw - 20px));max-width:350px;
+    max-height:22dvh;padding:8px 11px;
+  }
+  #go{
+    left:8px;right:66px;bottom:calc(8px + env(safe-area-inset-bottom));
+    max-width:none;
+  }
+  #here,#headingMode{right:8px;width:46px;height:46px}
+  #here{bottom:calc(8px + env(safe-area-inset-bottom))}
+  #headingMode{bottom:calc(62px + env(safe-area-inset-bottom))}
+  #panel{
+    left:0;right:0;top:auto;bottom:0;width:100%;
+    max-height:min(72dvh,720px);height:auto;
+    border-radius:20px 20px 0 0;
+    padding:12px 14px calc(18px + env(safe-area-inset-bottom));
+  }
+  #panel::before{
+    content:"";display:block;width:38px;height:4px;border-radius:9px;
+    background:var(--line);margin:0 auto 10px;
+  }
+  #editBar{left:8px;right:8px;justify-content:center;flex-wrap:nowrap}
+  #editBar button{flex:1}
+}
+@media(min-width:601px){
+  #cloud{left:50%;top:82px;width:min(360px,calc(100vw - 420px))}
+  #panel{z-index:1400;top:64px;bottom:12px;right:12px;left:auto;width:390px;max-height:none;border-radius:16px}
+  #go{left:16px;right:84px;bottom:16px}
+  #here{right:16px;bottom:16px}
+  #headingMode{right:16px;bottom:74px}
+}
+@media(max-height:560px) and (orientation:landscape){
+  #cloud{top:calc(60px + env(safe-area-inset-top));left:12px;transform:none;width:min(310px,42vw);max-height:30dvh}
+  #top{right:8px;left:8px}
+  #panel{max-height:82dvh}
+}
+
+</style>
 </head>
 <body>
 <div id="map"></div>
