@@ -622,8 +622,8 @@ function follow(){
   // Acquire a fresh GPS fix immediately and frame the vehicle before live tracking.
   navigator.geolocation.getCurrentPosition(g=>{
     const {latitude:lat,longitude:lng,accuracy:acc}=g.coords;
-    if(acc<=100){nativeMap.jumpTo({center:[lng,lat],zoom:Math.max(nativeMap.getZoom(),17)});lastHeadingFix=[lat,lng];}
-  },()=>{}, {enableHighAccuracy:true,timeout:12000,maximumAge:0});
+    if(acc<=150){updateGpsVisual([lat,lng],acc);lastGpsCenter=[lat,lng];nativeMap.jumpTo({center:[lng,lat],zoom:Math.max(nativeMap.getZoom(),17)});lastHeadingFix=[lat,lng];}
+  },()=>{}, {enableHighAccuracy:true,timeout:8000,maximumAge:5000});
   watchId=navigator.geolocation.watchPosition(async g=>{
     if(!trip)return unfollow();
     const {latitude:lat,longitude:lng,accuracy:acc,heading,speed}=g.coords,ll=[lat,lng];
@@ -652,7 +652,7 @@ function follow(){
     if(away<2||busy||Date.now()-lastFix<20000)return;
     busy=true;away=0;lastFix=Date.now();$('fromMe').checked=true;
     await show(trip.back,true,{lat,lng,acc,heading},true);busy=false;
-  },()=>say('Sin señal GPS: la ruta no se puede recalcular por ahora.'),{enableHighAccuracy:true,maximumAge:0});
+  },()=>say('Sin señal GPS: la ruta no se puede recalcular por ahora.'),{enableHighAccuracy:true,maximumAge:1000});
 }
 const TKEY=KEY+'-viaje';let trip=null;
 try{const t=JSON.parse(localStorage.getItem(TKEY));if(t&&Array.isArray(t.done))trip=t}catch{}
@@ -737,7 +737,7 @@ let navFrame=0,navLastFixAt=0,navHeadingLastFixAt=0,navFrameStart=0,navDuration=
 let navPosFrom=null,navPosTo=null,navBearingFrom=null,navBearingTo=null,navDisplayedBearing=null;
 let followCamera=true,lastGpsSpeed=0,gpsVisualPoint=null,gpsVisualAccuracy=0;
 function gpsCircleFeature(ll,accuracy){const coords=[],lat=ll[0]*Math.PI/180,meters=Math.max(1,accuracy),earth=6378137;for(let i=0;i<=48;i++){const a=i*Math.PI/24,dy=meters*Math.cos(a)/earth,dx=meters*Math.sin(a)/(earth*Math.cos(lat));coords.push([ll[1]+dx*180/Math.PI,ll[0]+dy*180/Math.PI]);}return{type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:[coords]}};}
-function ensureGpsLayers(){if(!nativeMap.isStyleLoaded())return false;if(!nativeMap.getSource('rutas-gps-accuracy'))nativeMap.addSource('rutas-gps-accuracy',{type:'geojson',data:{type:'FeatureCollection',features:[]}});if(!nativeMap.getLayer('rutas-gps-accuracy-fill'))nativeMap.addLayer({id:'rutas-gps-accuracy-fill',type:'fill',source:'rutas-gps-accuracy',paint:{'fill-color':'#1677ff','fill-opacity':.09}});if(!nativeMap.getLayer('rutas-gps-accuracy-line'))nativeMap.addLayer({id:'rutas-gps-accuracy-line',type:'line',source:'rutas-gps-accuracy',paint:{'line-color':'#1677ff','line-width':1,'line-opacity':.4}});if(!nativeMap.getSource('rutas-gps-position'))nativeMap.addSource('rutas-gps-position',{type:'geojson',data:{type:'FeatureCollection',features:[]}});if(!nativeMap.getLayer('rutas-gps-position'))nativeMap.addLayer({id:'rutas-gps-position',type:'symbol',source:'rutas-gps-position',layout:{'text-field':'▲','text-size':25,'text-allow-overlap':true,'text-ignore-placement':true,'text-rotation-alignment':'map','text-rotate':['get','bearing']},paint:{'text-color':'#1677ff','text-halo-color':'#fff','text-halo-width':2.5}});return true;}
+function ensureGpsLayers(){if(!nativeMap.isStyleLoaded())return false;if(!nativeMap.getSource('rutas-gps-accuracy'))nativeMap.addSource('rutas-gps-accuracy',{type:'geojson',data:{type:'FeatureCollection',features:[]}});if(!nativeMap.getLayer('rutas-gps-accuracy-fill'))nativeMap.addLayer({id:'rutas-gps-accuracy-fill',type:'fill',source:'rutas-gps-accuracy',paint:{'fill-color':'#1677ff','fill-opacity':.035}});if(!nativeMap.getLayer('rutas-gps-accuracy-line'))nativeMap.addLayer({id:'rutas-gps-accuracy-line',type:'line',source:'rutas-gps-accuracy',paint:{'line-color':'#1677ff','line-width':.75,'line-opacity':.16}});if(!nativeMap.getSource('rutas-gps-position'))nativeMap.addSource('rutas-gps-position',{type:'geojson',data:{type:'FeatureCollection',features:[]}});if(!nativeMap.getLayer('rutas-gps-position'))nativeMap.addLayer({id:'rutas-gps-position',type:'symbol',source:'rutas-gps-position',layout:{'text-field':'▲','text-size':27,'text-allow-overlap':true,'text-ignore-placement':true,'text-rotation-alignment':'map','text-rotate':['get','bearing']},paint:{'text-color':'#1677ff','text-halo-color':'#fff','text-halo-width':2.5}});return true;}
 function updateGpsMap(ll,accuracy,bearing=0){gpsVisualPoint=ll;gpsVisualAccuracy=accuracy;if(!ensureGpsLayers())return;nativeMap.getSource('rutas-gps-accuracy').setData({type:'FeatureCollection',features:[gpsCircleFeature(ll,accuracy)]});nativeMap.getSource('rutas-gps-position').setData({type:'FeatureCollection',features:[{type:'Feature',properties:{bearing},geometry:{type:'Point',coordinates:[ll[1],ll[0]]}}]});}
 nativeMap.on('style.load',()=>{if(gpsVisualPoint)updateGpsMap(gpsVisualPoint,gpsVisualAccuracy,navDisplayedBearing||0)});
 function updateGpsVisual(ll,acc){
