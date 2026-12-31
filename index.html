@@ -330,7 +330,7 @@ function installRasterCacheProtocol(){
  maplibregl.addProtocol('rutas-cache',async params=>{
    const u=new URL(params.url),parts=u.pathname.split('/').filter(Boolean),z=parts[0],x=parts[1],y=parts[2];
    const provider=u.searchParams.get('provider')||data.cfg.tiles;
-   const realUrl=L.Util.template(provider,{s:'a',z:+z,x:+x,y:+y});
+   const realUrl=provider.replace('{s}','a').replace('{z}',z).replace('{x}',x).replace('{y}',y);
    const cache=await caches.open(TILE_CACHE_PREFIX+tileProviderKey());
    const saved=await cache.match(realUrl);
    if(saved)return{data:await saved.arrayBuffer()};
@@ -360,7 +360,7 @@ let maplibreProtocol=null;
 const OfflineTileLayer=L.TileLayer.extend({
   createTile(coords,done){
     const tile=document.createElement('img');tile.alt='';tile.setAttribute('role','presentation');
-    const url=L.Util.template(this._url,{s:'a',x:coords.x,y:coords.y,z:coords.z});
+    const url=this._url.replace('{s}','a').replace('{x}',coords.x).replace('{y}',coords.y).replace('{z}',coords.z);
     const cacheName=TILE_CACHE_PREFIX+tileProviderKey();
     caches.open(cacheName).then(async cache=>{
       const cached=await cache.match(url);
@@ -614,9 +614,9 @@ const awake=()=>navigator.wakeLock?.request('screen').then(l=>lock=l).catch(()=>
 document.addEventListener('visibilitychange',()=>{if(watchId!==null&&!document.hidden)awake()});
 function unfollow(){if(watchId!==null)navigator.geolocation.clearWatch(watchId);watchId=null;cur=null;navStop=null;navManeuvers=[];navManeuverIndex=0;away=0;$("cloud").hidden=true;setHeadingMode(false);lock?.release();lock=null}
 function offRoute(ll,line){
-  const P=x=>L.CRS.EPSG3857.project(L.latLng(x)),a=line.getLatLngs(),m=P(ll);let d=Infinity;
-  for(let i=1;i<a.length;i++)d=Math.min(d,L.LineUtil.pointToSegmentDistance(m,P(a[i-1]),P(a[i])));
-  return d*Math.cos(ll[0]*Math.PI/180);
+  const P=x=>{const lat=Math.max(-85.05112878,Math.min(85.05112878,+x[0]))*Math.PI/180;return{x:6378137*(+x[1])*Math.PI/180,y:6378137*Math.log(Math.tan(Math.PI/4+lat/2))}},a=line.getLatLngs(),m=P(ll);let d=Infinity;
+  for(let i=1;i<a.length;i++){const p=P(a[i-1]),q=P(a[i]),dx=q.x-p.x,dy=q.y-p.y,t=Math.max(0,Math.min(1,((m.x-p.x)*dx+(m.y-p.y)*dy)/(dx*dx+dy*dy||1)));d=Math.min(d,Math.hypot(m.x-(p.x+t*dx),m.y-(p.y+t*dy)));}
+  return d;
 }
 function follow(){
   if(watchId!==null||!navigator.geolocation)return;setHeadingMode(true);awake();
@@ -755,6 +755,7 @@ function updateGpsVisual(ll,acc){
   updateGpsMap([target.lat,target.lng],acc,navDisplayedBearing||0);
   if(!navFrame)navFrame=requestAnimationFrame(animateNavigationFrame);
 }
+function geoDistanceMeters(a,b){const r=Math.PI/180,lat1=a[0]*r,lat2=b[0]*r,dlat=(b[0]-a[0])*r,dlng=(b[1]-a[1])*r,h=Math.sin(dlat/2)**2+Math.cos(lat1)*Math.cos(lat2)*Math.sin(dlng/2)**2;return 6371008.8*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h));}
 function bearingBetween(a,b){
   const r=Math.PI/180,lat1=a[0]*r,lat2=b[0]*r,dl=(b[1]-a[1])*r;
   const y=Math.sin(dl)*Math.cos(lat2),x=Math.cos(lat1)*Math.sin(lat2)-Math.sin(lat1)*Math.cos(lat2)*Math.cos(dl);
@@ -804,8 +805,8 @@ function updateHeadingGps(ll,heading,speed,acc){
   const now=Date.now(),gpsValid=Number.isFinite(heading)&&heading>=0&&Number.isFinite(speed)&&speed>1.2;
   let candidate=null;
   if(gpsValid){candidate=heading;lastGpsSpeed=speed;}
-  else if(lastHeadingFix){const moved=map.distance(lastHeadingFix,ll);if(moved>=8&&moved<=100)candidate=bearingBetween(lastHeadingFix,ll);}
-  if(acc<=30&&(!lastHeadingFix||map.distance(lastHeadingFix,ll)>=8))lastHeadingFix=ll;
+  else if(lastHeadingFix){const moved=geoDistanceMeters(lastHeadingFix,ll);if(moved>=8&&moved<=100)candidate=bearingBetween(lastHeadingFix,ll);}
+  if(acc<=30&&(!lastHeadingFix||geoDistanceMeters(lastHeadingFix,ll)>=8))lastHeadingFix=ll;
   if(candidate!==null){
     const current=navBearingTo===null?candidate:navBearingTo;
     navBearingFrom=navDisplayedBearing===null?current:navDisplayedBearing;
@@ -819,17 +820,16 @@ function updateHeadingGps(ll,heading,speed,acc){
   if(followCamera&&acc<=45&&now-lastCameraAt>1100){
     lastCameraAt=now;lastGpsCenter=ll;
     if(map.getZoom()<17)map.setZoom(17,{animate:false});
-    const target=map.project(L.latLng(ll)).add([0,Math.round(window.innerHeight*.12)]);
-    map.panTo(map.unproject(target),{animate:true,duration:.35,easeLinearity:.25,noMoveStart:true});
+    const target=nativeMap.project([ll[1],ll[0]]);target.y+=Math.round(window.innerHeight*.12);const center=nativeMap.unproject(target);nativeMap.easeTo({center,duration:350});
   }else lastGpsCenter=ll;
 }
 function updateRouteProgress(ll,acc){
   if(!cur||!cur.fullPts||!cur.activeLine||acc>40||cur.fullPts.length<2)return;
   const pts=cur.fullPts;let bestIndex=cur.progressIndex||0,bestT=0,bestDistance=Infinity;
   const from=Math.max(0,bestIndex-1),to=Math.min(pts.length-1,bestIndex+45);
-  const p=map.latLngToLayerPoint(L.latLng(ll));
+  const p=nativeMap.project([ll[1],ll[0]]);
   for(let i=from;i<to;i++){
-    const a=map.latLngToLayerPoint(pts[i]),b=map.latLngToLayerPoint(pts[i+1]);
+    const a=nativeMap.project([pts[i].lng,pts[i].lat]),b=nativeMap.project([pts[i+1].lng,pts[i+1].lat]);
     const dx=b.x-a.x,dy=b.y-a.y,len2=dx*dx+dy*dy;
     const t=len2?Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/len2)):0;
     const d=Math.hypot(p.x-(a.x+t*dx),p.y-(a.y+t*dy));
@@ -839,7 +839,7 @@ function updateRouteProgress(ll,acc){
   if(bestIndex===cur.progressIndex&&bestT<(cur.progressT||0)+.025)return;
   cur.progressIndex=bestIndex;cur.progressT=bestT;
   const a=pts[bestIndex],b=pts[bestIndex+1];
-  const projected=L.latLng(a.lat+(b.lat-a.lat)*bestT,a.lng+(b.lng-a.lng)*bestT);
+  const projected={lat:a.lat+(b.lat-a.lat)*bestT,lng:a.lng+(b.lng-a.lng)*bestT};
   const remaining=[projected,...pts.slice(bestIndex+1)];
   if(remaining.length>=2)cur.activeLine.setLatLngs(remaining);
 }
@@ -889,7 +889,7 @@ function refresh(){
 // Paquetes cartográficos: descarga explícita únicamente desde proveedores autorizados.
 function tileXY(lat,lon,z){const n=2**z,rad=lat*Math.PI/180;return{x:Math.floor((lon+180)/360*n),y:Math.floor((1-Math.asinh(Math.tan(rad))/Math.PI)/2*n)}}
 function tilesForBounds(bounds,z){const nw=tileXY(bounds.getNorth(),bounds.getWest(),z),se=tileXY(bounds.getSouth(),bounds.getEast(),z),out=[];for(let x=nw.x;x<=se.x;x++)for(let y=nw.y;y<=se.y;y++)out.push({x,y,z});return out}
-function mapPlan(){const min=Math.max(1,Math.min(18,+$('offlineMinZoom').value||12)),max=Math.max(min,Math.min(19,+$('offlineMaxZoom').value||15)),bounds=map.getBounds(),all=[];for(let z=min;z<=max;z++)all.push(...tilesForBounds(bounds,z));return{min,max,bounds,count:all.length,tiles:all}}
+function mapPlan(){const min=Math.max(1,Math.min(18,+$('offlineMinZoom').value||12)),max=Math.max(min,Math.min(19,+$('offlineMaxZoom').value||15)),bounds=nativeMap.getBounds(),all=[];for(let z=min;z<=max;z++)all.push(...tilesForBounds(bounds,z));return{min,max,bounds,count:all.length,tiles:all}}
 function mapEstimate(){const p=mapPlan();$('mapEstimate').textContent=`Zona visible · zoom ${p.min}–${p.max}: ${p.count} teselas estimadas. Almacenamiento aproximado: ${(p.count*25/1024).toFixed(1)} MB (estimación; depende del proveedor).` ;return p}
 $('estimateMap').onclick=mapEstimate;
 let mapDownloadState={running:false,cancel:false,completed:new Set()};
@@ -913,7 +913,7 @@ $('downloadMap').onclick=async()=>{
       if(mapDownloadState.cancel)break;
       while(mapDownloadState.paused&&!mapDownloadState.cancel)await new Promise(r=>setTimeout(r,250));
       if(mapDownloadState.cancel)break;
-      const t=p.tiles[i],url=L.Util.template(provider,{s:'a',x:t.x,y:t.y,z:t.z});
+      const t=p.tiles[i],url=provider.replace('{s}','a').replace('{x}',t.x).replace('{y}',t.y).replace('{z}',t.z);
       if(existing.has(url)){skip++;continue}
       try{
         const response=await fetch(url,{mode:'cors'});
