@@ -264,7 +264,7 @@ body:has(#cloud:not([hidden])) #offlineStatus{display:none}
 <div id="mapPacks" aria-live="polite"></div><p id="storageUsage"><small>Calculando almacenamiento…</small></p>
 <p><small>OpenStreetMap estándar no permite descargas masivas ni uso offline desde su servidor público. No se habilitan descargas para tile.openstreetmap.org. La descarga requiere un proveedor compatible con CORS y permiso explícito para almacenamiento offline.</small></p>
 </section>
-<p id="appVersion" style="margin:14px 2px 2px;padding-top:10px;border-top:1px solid var(--line);font-size:12px;opacity:.72;text-align:right">Rutas EMZ · Versión 0.9.1 · MapLibre nativo</p>
+<p id="appVersion" style="margin:14px 2px 2px;padding-top:10px;border-top:1px solid var(--line);font-size:12px;opacity:.72;text-align:right">Rutas EMZ · Versión 0.9.2 · MapLibre nativo</p>
 </details>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -424,8 +424,26 @@ $('removeVectorMap').onclick=async()=>{
   try{if(db)await new Promise((resolve,reject)=>{const tx=db.transaction('pmtiles','readwrite');tx.objectStore('pmtiles').delete('active');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});vectorArchiveId=null;setBase();$('vectorMapStatus').textContent='Mapa vectorial eliminado. Se usa el proveedor raster configurado.';say('Mapa vectorial eliminado.')}
   catch(e){say('No se pudo eliminar el mapa: '+e.message)}
 };
-const cluster=L.markerClusterGroup({disableClusteringAtZoom:16,maxClusterRadius:40}).addTo(map);
+const cluster=L.markerClusterGroup({disableClusteringAtZoom:16,maxClusterRadius:40}).addTo(map); // Compatibilidad temporal con la navegación en curso.
 const lines=L.layerGroup().addTo(map);
+// Marcadores de paradas dibujados por MapLibre; Leaflet conserva por ahora edición/rutas heredadas.
+let nativeStopMarkers=[];
+function clearNativeStopMarkers(){for(const marker of nativeStopMarkers)marker.remove();nativeStopMarkers=[];}
+function renderNativeStopMarkers(){
+  clearNativeStopMarkers();
+  data.stops.forEach((stop,index)=>{
+    if(stop.lat===null||stop.on===false||stop===editing)return;
+    const node=document.createElement('div');node.className='pin';node.textContent=String(index+1);
+    node.style.cssText=`width:32px;height:32px;background:${CATS[stop.cat]||CATS.Otro};`;
+    const popupNode=document.createElement('b');popupNode.textContent=`${stop.name} (${stop.cat||'Otro'})`;
+    const marker=new maplibregl.Marker({element:node,anchor:'center'})
+      .setLngLat([stop.lng,stop.lat])
+      .setPopup(new maplibregl.Popup({offset:18}).setDOMContent(popupNode))
+      .addTo(nativeMap);
+    nativeStopMarkers.push(marker);
+  });
+}
+function setNativeStopsVisible(visible){nativeStopMarkers.forEach(marker=>{if(visible){if(!marker.getElement().isConnected)marker.addTo(nativeMap)}else marker.remove()});}
 const CATS={Otro:'#0b6e4f',Huerta:'#3f7d20',Parcela:'#8a6d1d',Domicilio:'#1d5fa8',Bodega:'#6b4a9c','Punto de reunión':'#b23a6b'};
 const icon=(n,edit,cat)=>L.divIcon({className:'',html:`<div class="pin${edit?' edit':''}" style="width:32px;height:32px;${edit?'':'background:'+(CATS[cat]||CATS.Otro)}">${n}</div>`,iconSize:[32,32],iconAnchor:[16,16]});
 let editing=null,draft=null;
@@ -450,9 +468,8 @@ map.on('click',e=>{if(editing){setDraft(e.latlng);say('Revisa la posición y toc
 function button(text,fn){const b=document.createElement('button');b.textContent=text;b.onclick=fn;return b}
 function el(tag,text){const e=document.createElement(tag);e.textContent=text;return e}
 function render(){
-  cluster.clearLayers();$('list').replaceChildren();
+  cluster.clearLayers();renderNativeStopMarkers();$('list').replaceChildren();
   data.stops.forEach((s,i)=>{
-    if(s.lat!==null&&s.on!==false&&s!==editing)cluster.addLayer(L.marker([s.lat,s.lng],{icon:icon(i+1,false,s.cat)}).bindPopup(el('b',`${s.name} (${s.cat||'Otro'})`)));
     const li=document.createElement('li'),row=el('div','');row.className='row';
     li.append(el('b',`${i+1}. ${s.name}`),el('small',s.lat===null?'Sin ubicación':`${s.lat.toFixed(6)}, ${s.lng.toFixed(6)}${s.ref?'. '+s.ref:''}`));
     row.append(button(s.lat===null?'Colocar pin':'Mover pin',()=>startEdit(s)));
@@ -872,7 +889,7 @@ $('place').onclick=()=>{
   if(!editing){if(!$('name').value.trim())return say('Escribe el nombre de la parada.');$('add').onclick();if(!editing)return}
   menu(false);setDraft(c);map.setView(c,17);say('Revisa el pin y toca «Guardar ubicación».');
 };
-$('pins').onclick=()=>{const on=map.hasLayer(cluster);on?cluster.remove():cluster.addTo(map);$('pins').textContent=on?'Mostrar pines':'Ocultar pines'};
+$('pins').onclick=()=>{const visible=$('pins').textContent==='Ocultar pines';if(visible){setNativeStopsVisible(false);cluster.remove();$('pins').textContent='Mostrar pines'}else{renderNativeStopMarkers();cluster.addTo(map);$('pins').textContent='Ocultar pines'}};
 $('fit').onclick=()=>{const p=located();if(!p.length)return say('No hay paradas con pin.');menu(false);map.fitBounds(L.latLngBounds(p.map(x=>[x.lat,x.lng])),{padding:[40,40],maxZoom:17})};
 L.DomEvent.disableScrollPropagation($('panel'));
 function refresh(){
