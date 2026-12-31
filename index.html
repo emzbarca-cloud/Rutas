@@ -153,7 +153,7 @@ function initStorage(){
 const map=L.map('map',{maxZoom:19}).setView([19.7047,-103.4617],14);
 let base;
 const TILE_CACHE_PREFIX='rutas-emz-tiles-';
-const OfflineTileLayer=L.GridLayer.extend({
+const OfflineTileLayer=L.TileLayer.extend({
   createTile(coords,done){
     const tile=document.createElement('img');tile.alt='';tile.setAttribute('role','presentation');
     const url=L.Util.template(this._url,{s:'a',x:coords.x,y:coords.y,z:coords.z});
