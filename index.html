@@ -321,7 +321,25 @@ function initStorage(){
 }
 
 const initialCenter=[-103.4617,19.7047];
-const nativeRasterStyle=()=>({version:8,sources:{rutasRaster:{type:'raster',tiles:[data.cfg.tiles],tileSize:256,attribution:data.cfg.attr,maxzoom:19}},layers:[{id:'rutasRaster',type:'raster',source:'rutasRaster'}]});
+const TILE_CACHE_PREFIX='rutas-emz-tiles-';
+let rasterCacheProtocolReady=false;
+function installRasterCacheProtocol(){
+ if(rasterCacheProtocolReady)return;
+ maplibregl.addProtocol('rutas-cache',async params=>{
+   const u=new URL(params.url),parts=u.pathname.split('/').filter(Boolean),z=parts[0],x=parts[1],y=parts[2];
+   const provider=u.searchParams.get('provider')||data.cfg.tiles;
+   const realUrl=L.Util.template(provider,{s:'a',z:+z,x:+x,y:+y});
+   const cache=await caches.open(TILE_CACHE_PREFIX+tileProviderKey());
+   const saved=await cache.match(realUrl);
+   if(saved)return{data:await saved.arrayBuffer()};
+   const response=await fetch(realUrl,{mode:'cors',signal:params.abortController?.signal});
+   if(!response.ok)throw new Error('Tesela no disponible: '+response.status);
+   return{data:await response.arrayBuffer()};
+ });
+ rasterCacheProtocolReady=true;
+}
+const nativeRasterStyle=()=>({version:8,sources:{rutasRaster:{type:'raster',tiles:['rutas-cache://tiles/{z}/{x}/{y}?provider='+encodeURIComponent(data.cfg.tiles)],tileSize:256,attribution:data.cfg.attr,maxzoom:19}},layers:[{id:'rutasRaster',type:'raster',source:'rutasRaster'}]});
+installRasterCacheProtocol();
 const nativeMap=new maplibregl.Map({container:'mapBase',style:nativeRasterStyle(),center:initialCenter,zoom:14,maxZoom:19,attributionControl:true,dragRotate:true,touchZoomRotate:true,pitchWithRotate:false});
 const map=L.map('map',{maxZoom:19,zoomControl:true,zoomAnimation:false,fadeAnimation:false,markerZoomAnimation:false}).setView([19.7047,-103.4617],14);
 let syncingCamera=false;
@@ -333,7 +351,7 @@ nativeMap.on('load',()=>{syncNativeFromLeaflet();nativeMap.resize()});
 window.addEventListener('resize',()=>nativeMap.resize());
 let base;
 let maplibreProtocol=null;
-const TILE_CACHE_PREFIX='rutas-emz-tiles-';
+
 const OfflineTileLayer=L.TileLayer.extend({
   createTile(coords,done){
     const tile=document.createElement('img');tile.alt='';tile.setAttribute('role','presentation');
@@ -348,7 +366,7 @@ const OfflineTileLayer=L.TileLayer.extend({
   }
 });
 function tileProviderKey(){return encodeURIComponent(data.cfg.tiles).replace(/%/g,'_').slice(0,100)}
-function setBase(){if(!nativeMap)return;const style=nativeRasterStyle();if(nativeMap.isStyleLoaded())nativeMap.setStyle(style);else nativeMap.once('load',()=>nativeMap.setStyle(style));base=true;}
+function setBase(){if(!nativeMap)return;map.attributionControl.addAttribution(data.cfg.attr||'');const style=nativeRasterStyle();if(nativeMap.isStyleLoaded())nativeMap.setStyle(style);else nativeMap.once('load',()=>nativeMap.setStyle(style));base=true;}
 let vectorBase=null,vectorArchiveId=null,activePmtilesArchive=null;
 function makeProtomapsStyle(sourceKey){
   return {version:8,glyphs:'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf',sprite:'https://protomaps.github.io/basemaps-assets/sprites/v4/light',sources:{rutas:{type:'vector',url:'pmtiles://'+sourceKey,attribution:'© OpenStreetMap contributors'}},layers:basemaps.layers('rutas',basemaps.namedFlavor('light'),{lang:'es'})};
