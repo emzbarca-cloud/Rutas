@@ -90,6 +90,7 @@ table{border-collapse:collapse;font-size:13px;white-space:nowrap}td,th{border:1p
 <div class="row"><button id="apply">Guardar configuración</button><button id="exp">Exportar respaldo</button><label>Importar respaldo <input type="file" id="imp" accept=".json"></label></div>
 <section id="offlineTools">
 <strong>Modo sin conexión</strong>
+<div class="row"><label>Mapa vectorial local (.pmtiles) <input id="pmtilesFile" type="file" accept=".pmtiles,application/octet-stream"></label><button id="removeVectorMap">Quitar mapa vectorial</button></div><p id="vectorMapStatus" role="status">No hay un mapa vectorial local cargado. Importa un archivo PMTiles regional.</p>
 <p><small>Los puntos y configuraciones se guardan localmente. Para descargar mapas, configura un proveedor que autorice expresamente el almacenamiento offline.</small></p>
 <div class="row"><label>Zoom mínimo <input id="offlineMinZoom" type="number" min="1" max="18" value="12" style="width:5em"></label><label>Zoom máximo <input id="offlineMaxZoom" type="number" min="1" max="19" value="15" style="width:5em"></label></div>
 <div class="row"><button id="estimateMap">Estimar zona visible</button><button class="main" id="downloadMap">Descargar zona visible</button></div>
@@ -102,6 +103,8 @@ table{border-collapse:collapse;font-size:13px;white-space:nowrap}td,th{border:1p
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.js"></script>
+<script src="https://unpkg.com/pmtiles@4.3.0/dist/pmtiles.js"></script>
+<script src="https://unpkg.com/protomaps-leaflet@5.1.0/dist/protomaps-leaflet.js"></script>
 <script>
 const $=id=>document.getElementById(id), KEY='paradas-v1';
 const say=t=>$('msg').textContent=t;
@@ -116,13 +119,13 @@ function persist(){
 }
 // IndexedDB es el almacenamiento principal duradero; localStorage se conserva como
 // respaldo compatible con versiones anteriores y para no romper el flujo síncrono original.
-const DB_NAME='rutas-emz-db',DB_VERSION=2;
+const DB_NAME='rutas-emz-db',DB_VERSION=3;
 let dbReady=null,db=null,idbError=false;
 function openDB(){
   if(!('indexedDB' in window))return Promise.reject(new Error('IndexedDB no está disponible'));
   return new Promise((resolve,reject)=>{
     const req=indexedDB.open(DB_NAME,DB_VERSION);
-    req.onupgradeneeded=()=>{const d=req.result;if(!d.objectStoreNames.contains('records'))d.createObjectStore('records',{keyPath:'key'});if(!d.objectStoreNames.contains('mapPacks'))d.createObjectStore('mapPacks',{keyPath:'id'});if(!d.objectStoreNames.contains('routes'))d.createObjectStore('routes',{keyPath:'key'})};
+    req.onupgradeneeded=()=>{const d=req.result;if(!d.objectStoreNames.contains('records'))d.createObjectStore('records',{keyPath:'key'});if(!d.objectStoreNames.contains('mapPacks'))d.createObjectStore('mapPacks',{keyPath:'id'});if(!d.objectStoreNames.contains('pmtiles'))d.createObjectStore('pmtiles',{keyPath:'id'});if(!d.objectStoreNames.contains('routes'))d.createObjectStore('routes',{keyPath:'key'})};
     req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||new Error('No se pudo abrir IndexedDB'));
   });
 }
@@ -136,6 +139,7 @@ window.addEventListener('online',updateOfflineStatus);window.addEventListener('o
 function initStorage(){
   dbReady=openDB().then(async d=>{
     db=d;
+    await restoreVectorMap();
     const saved=await idbGet('app-data');
     const savedTrip=await idbGet('trip');if(!trip&&savedTrip&&Array.isArray(savedTrip.done))trip=savedTrip;
     if(saved&&saved.stops&&Array.isArray(saved.stops)&&saved.stops.every(valid)&&(!localDataLoaded||readFailed)){
@@ -172,6 +176,57 @@ function setBase(){
   const a=document.createElement('span');a.textContent=data.cfg.attr;
   base=new OfflineTileLayer(data.cfg.tiles,{maxZoom:19,attribution:a.innerHTML,referrerPolicy:'strict-origin-when-cross-origin'}).addTo(map);
 }
+let vectorBase=null,vectorArchiveId=null;
+function setVectorBase(file){
+  if(!window.pmtiles||!window.protomapsL)throw new Error('No se pudieron cargar las bibliotecas PMTiles/vectoriales. Conéctate una vez a Internet y recarga.');
+  const source=new pmtiles.FileSource(file),archive=new pmtiles.PMTiles(source);
+  return archive.getHeader().then(header=>{
+    if(header.tileType!==1)throw new Error('El archivo no contiene teselas vectoriales MVT.');
+    if(vectorBase)map.removeLayer(vectorBase);
+    if(base){map.removeLayer(base);base=null}
+    vectorBase=protomapsL.leafletLayer({url:archive,flavor:'light',lang:'es',attribution:'© OpenStreetMap contributors',maxDataZoom:header.maxZoom});
+    vectorBase.addTo(map);map.setMaxZoom(19);
+    const bounds=L.latLngBounds([header.minLat,header.minLon],[header.maxLat,header.maxLon]);
+    map.fitBounds(bounds,{padding:[20,20],maxZoom:Math.min(15,header.maxZoom)});
+    $('vectorMapStatus').textContent='Mapa vectorial activo: '+file.name+' · zoom de datos '+header.minZoom+'–'+header.maxZoom+'.';
+    vectorArchiveId=file.name;
+    return header;
+  });
+}
+async function restoreVectorMap(){
+  if(!db)return;
+  try{
+    const req=db.transaction('pmtiles').objectStore('pmtiles').get('active');
+    req.onsuccess=async()=>{
+      const saved=req.result;if(!saved||!saved.blob)return;
+      try{const file=new File([saved.blob],saved.name||'mapa-regional.pmtiles',{type:'application/octet-stream'});await setVectorBase(file);$('vectorMapStatus').textContent='Mapa vectorial restaurado desde este dispositivo: '+file.name+'.'}
+      catch(e){$('vectorMapStatus').textContent='El mapa guardado no pudo abrirse: '+e.message}
+    };
+  }catch(e){$('vectorMapStatus').textContent='No se pudo recuperar el mapa local: '+e.message}
+}
+$('pmtilesFile').onchange=async e=>{
+  const file=e.target.files&&e.target.files[0];if(!file)return;
+  if(file.size>2*1024*1024*1024){say('El archivo supera el límite de 2 GB.');e.target.value='';return}
+  $('pmtilesFile').disabled=true;$('vectorMapStatus').textContent='Validando archivo vectorial…';
+  try{
+    await setVectorBase(file);
+    if(!db)throw new Error('IndexedDB aún no está disponible. Espera unos segundos y vuelve a importar.');
+    await new Promise((resolve,reject)=>{
+      const tx=db.transaction('pmtiles','readwrite');
+      tx.objectStore('pmtiles').put({id:'active',name:file.name,size:file.size,blob:file,updatedAt:new Date().toISOString()});
+      tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error||new Error('No se pudo guardar el archivo'));tx.onabort=()=>reject(tx.error||new Error('Guardado cancelado'));
+    });
+    try{await navigator.storage?.persist?.()}catch{}
+    $('vectorMapStatus').textContent='Mapa vectorial guardado en este dispositivo: '+file.name+' · '+(file.size/1048576).toFixed(1)+' MB. Puedes volver a abrir Rutas EMZ sin seleccionar el archivo.';
+    say('Mapa vectorial cargado y guardado en este dispositivo.');
+  }catch(err){$('vectorMapStatus').textContent='No se pudo activar el mapa: '+err.message;say('Error al importar PMTiles: '+err.message)}
+  finally{$('pmtilesFile').disabled=false;e.target.value='';}
+};
+$('removeVectorMap').onclick=async()=>{
+  if(!confirm('¿Quitar el mapa vectorial guardado en este dispositivo? Tus paradas y rutas no se eliminarán.'))return;
+  try{if(db)await new Promise((resolve,reject)=>{const tx=db.transaction('pmtiles','readwrite');tx.objectStore('pmtiles').delete('active');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});if(vectorBase)map.removeLayer(vectorBase);vectorBase=null;vectorArchiveId=null;setBase();$('vectorMapStatus').textContent='Mapa vectorial eliminado. Se usa el proveedor raster configurado.';say('Mapa vectorial eliminado.')}
+  catch(e){say('No se pudo eliminar el mapa: '+e.message)}
+};
 const cluster=L.markerClusterGroup({disableClusteringAtZoom:16,maxClusterRadius:40}).addTo(map);
 const lines=L.layerGroup().addTo(map);
 const CATS={Otro:'#0b6e4f',Huerta:'#3f7d20',Parcela:'#8a6d1d',Domicilio:'#1d5fa8',Bodega:'#6b4a9c','Punto de reunión':'#b23a6b'};
