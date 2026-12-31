@@ -36,12 +36,13 @@ pre{white-space:pre;overflow:auto;font-size:13px}
 #here{position:fixed;z-index:1000;right:8px;bottom:90px;width:48px;font-size:22px}
 table{border-collapse:collapse;font-size:13px;white-space:nowrap}td,th{border:1px solid var(--line);padding:4px}
 .wrap{overflow:auto}li input,li select{width:100%;margin-bottom:4px}#manual[hidden]{display:none}
-#go{position:fixed;z-index:1000;left:8px;bottom:calc(28px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:6px;align-items:flex-start;max-width:70%}
-#go button{box-shadow:0 2px 8px #0007}#legend{display:flex;flex-wrap:wrap;gap:4px;max-height:30vh;overflow:auto}
-#legend button{color:#fff;font-weight:700;border:2px solid #fff}#editBar:not([hidden])~#go{display:none}
+#go{position:fixed;z-index:1000;left:10px;right:66px;bottom:calc(26px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;max-width:420px}
+#go button{border-radius:999px;box-shadow:0 3px 10px #0005;font-weight:600}#start,#ok{min-height:54px}#start{align-self:flex-start;padding:0 26px}
+#acts{display:flex;flex-wrap:wrap;gap:6px;margin:0}#ok{flex:1 0 100%}#undo,#end{flex:1;min-height:40px;font-size:14px}
+#pick{margin:0}#pick button{flex:1}#editBar:not([hidden])~#go{display:none}
+#cloud{align-self:flex-start;background:var(--bg);border-radius:22px;padding:8px 16px;box-shadow:0 3px 12px #0005;text-align:center}
+#cloud b{display:block;font-size:24px}
 [hidden]{display:none!important}
-#legend{display:none!important}
-#legend{display:none!important}
 </style>
 </head>
 <body>
@@ -49,7 +50,7 @@ table{border-collapse:collapse;font-size:13px;white-space:nowrap}td,th{border:1p
 <button id="here" aria-label="Ir a mi ubicación">◎</button>
 <div id="top"><p id="msg" role="status">Agrega una parada y toca «Colocar pin».</p><button class="main" id="menu" aria-expanded="false" aria-controls="panel">☰ Menú</button></div>
 <div class="row" id="editBar" hidden><button class="main" id="save">Guardar ubicación</button><button id="cancel">Cancelar</button></div>
-<div id="go"><div id="legend"></div><div class="row" id="pick" hidden><button id="goIda">Ida</button><button id="goVuelta">Regreso</button></div><div class="row" id="acts" hidden><button class="main" id="ok" style="min-height:56px"></button><button id="undo">Deshacer</button><button id="end">Terminar</button></div><button class="main" id="start">▶ Iniciar ruta</button></div>
+<div id="go"><div id="cloud" hidden><b id="clock"></b><span id="due"></span></div><div class="row" id="pick" hidden><button id="goIda">Ida</button><button id="goVuelta">Regreso</button></div><div class="row" id="acts" hidden><button class="main" id="ok" style="min-height:56px"></button><button id="undo">Deshacer</button><button id="end">Terminar</button></div><button class="main" id="start">▶ Iniciar ruta</button></div>
 <main id="panel" hidden>
 <div class="row"><input id="name" placeholder="Nombre de la parada" aria-label="Nombre de la parada"><button class="main" id="add">Agregar parada</button><button id="coordBtn">Ingresar coordenadas</button></div>
 <div class="row" id="manual" hidden><input id="lat" inputmode="text" placeholder="Latitud" aria-label="Latitud"><input id="lng" inputmode="text" placeholder="Longitud" aria-label="Longitud"><button class="main" id="place">Colocar pin</button><button id="gps">Obtener ubicación GPS</button><button id="hide">Ocultar</button></div>
@@ -102,7 +103,7 @@ const CATS={Otro:'#0b6e4f',Huerta:'#3f7d20',Parcela:'#8a6d1d',Domicilio:'#1d5fa8
 const icon=(n,edit,cat)=>L.divIcon({className:'',html:`<div class="pin${edit?' edit':''}" style="width:32px;height:32px;${edit?'':'background:'+(CATS[cat]||CATS.Otro)}">${n}</div>`,iconSize:[32,32],iconAnchor:[16,16]});
 let editing=null,draft=null;
 
-function clearRoute(){lines.clearLayers();$('summary').textContent='';$('detail').replaceChildren();$('legend').replaceChildren();$('acts').hidden=true;if($('pins').textContent==='Ocultar pines')cluster.addTo(map);$('table').textContent=''}
+function clearRoute(){lines.clearLayers();$('summary').textContent='';$('detail').replaceChildren();$('acts').hidden=true;$('cloud').hidden=true;$('start').hidden=false;if($('pins').textContent==='Ocultar pines')cluster.addTo(map);$('table').textContent=''}
 function menu(open){$('panel').hidden=!open;$('menu').setAttribute('aria-expanded',open)}
 $('menu').onclick=()=>menu($('panel').hidden);
 function stopEdit(){if(draft)draft.remove();draft=editing=null;$('editBar').hidden=true;render()}
@@ -134,7 +135,8 @@ function render(){
       f.setAttribute('aria-label',label);f.value=s[k]||(k==='cat'?'Otro':'');
       f.onchange=()=>{const v=f.value.trim();if(k==='name'&&!v){f.value=s.name;return}s[k]=v;s.updated=new Date().toISOString();if(persist()){say('Cambio guardado.')}if(k==='cat'||k==='name'){render();recalc()}};det.append(f)};
     field('name','Nombre');field('cat','Categoría');field('desc','Descripción');field('notes','Observaciones');field('hints','Referencias para llegar');field('phone','Teléfono de contacto','tel');
-    li.append(det);
+    const hl=el('label','Hora de recogida '),hi=document.createElement('input');hi.type='time';hi.value=s.hora||'';hi.style.width='auto';
+    hi.onchange=()=>{s.hora=hi.value;s.updated=new Date().toISOString();if(persist()){say('Hora de recogida guardada.');if(trip)recalc2()}};hl.append(hi);li.append(hl,det);
     if(s.lat!==null)row.append(button('Ver en mapa',()=>{menu(false);map.setView([s.lat,s.lng],17)}));
     const swap=j=>{stopEdit();[data.stops[i],data.stops[j]]=[data.stops[j],s];persist();render();recalc()};
     if(i<data.stops.length-1)row.append(button('Bajar',()=>swap(i+1)));
@@ -200,28 +202,25 @@ async function show(back,quiet,pos){
     const seg=r.legs.map((leg,i)=>{
       const color=COL[i%COL.length],pts=leg.steps.flatMap(st=>st.geometry.coordinates.map(c=>[c[1],c[0]]));
       const line=L.polyline(pts,{color,weight:6}).bindTooltip(el('span',`${q[i].name} → ${q[i+1].name}`),{sticky:true}).addTo(lines);
-      const tag=x=>x.id?data.stops.findIndex(s=>s.id===x.id)+1:"Yo",chip=button(`${tag(q[i])}→${tag(q[i+1])}`,()=>{
-        const on=chip.getAttribute('aria-pressed')!=='true';
-        [...$('legend').children].forEach(c=>c.setAttribute('aria-pressed',c===chip&&on));
-        seg.forEach(x=>x.line.setStyle({opacity:!on||x.line===line?1:.15}));
-        if(on){line.bringToFront();map.fitBounds(line.getBounds(),{padding:[60,60],maxZoom:17});say(`Tramo ${i+1}: ${q[i].name} → ${q[i+1].name}`)}
-      });
-      chip.style.background=color;$('legend').append(chip);return{line,color,chip};
+      return{line,color};
     });
     if(trip&&trip.back===back){
       const off=q.length-p.length;
+      const stopLeft=k=>k<p.length;
       const next=()=>{
         let k=0;while(k<p.length&&trip.done.includes(p[k].id))k++;
-        cluster.remove();lines.clearLayers();$('end').textContent='Terminar';
-        const stop=p[k],leg=stop&&seg[k+off-1];
-        if(leg)leg.line.addTo(lines);
-        if(stop){
-          L.marker([stop.lat,stop.lng],{icon:icon(data.stops.indexOf(stop)+1,false,stop.cat)}).bindPopup(el('b',stop.name)).addTo(lines);
-          map.fitBounds(leg?leg.line.getBounds():L.latLngBounds([[stop.lat,stop.lng]]),{padding:[60,90],maxZoom:17});
-        }
+        cluster.remove();lines.clearLayers();$('end').textContent='Terminar';$('start').hidden=true;
+        for(let j=seg.length-1;j>=0;j--)if(j>=k+off-1&&stopLeft(k)){seg[j].line.setStyle({weight:j===k+off-1?9:4});seg[j].line.addTo(lines)}
+        if(k+off&&stopLeft(k))seg[k+off-1].line.bringToFront();
+        p.slice(k).forEach((st,n)=>{
+          const color=(seg[k+n+off-1]||seg[0]).color;
+          const tip=el('b',st.name);tip.style.color=color;
+          L.circleMarker([st.lat,st.lng],{radius:n?7:11,color:'#fff',weight:3,fillColor:color,fillOpacity:1}).bindTooltip(tip,{permanent:true,direction:'top'}).addTo(lines);
+        });
+        if(p[k]){const l=k+off?seg[k+off-1].line.getBounds():L.latLngBounds([[p[k].lat,p[k].lng]]);map.fitBounds(l,{padding:[70,110],maxZoom:17})}
+        $('cloud').hidden=false;$('due').textContent=!p[k]?'Ruta completa':back?p[k].name:`Recoger a ${p[k].name}: ${p[k].hora||'sin hora'}`;
         const x=p[k];$('acts').hidden=false;$('ok').disabled=!x;$('undo').disabled=!trip.done.length;
         $('ok').textContent=!x?'Ruta completa':back?(k?`Ya bajó: ${x.name}`:`Salimos de ${x.name}`):(k===p.length-1?`Llegamos: ${x.name}`:`Ya subió: ${x.name}`);
-        if(x&&k+off){const l=seg[k+off-1].line;l.setStyle({weight:9});l.bringToFront()}
         $('ok').onclick=()=>{if(!x)return;trip.done.push(x.id);saveTrip();next();say(p[k+1]?`Listo ${x.name}. Sigue: ${p[k+1].name}.`:'Ruta completa.')};
       };
       next();
@@ -247,7 +246,7 @@ async function show(back,quiet,pos){
     if(!(trip&&trip.back===back))map.fitBounds(L.latLngBounds(q.map(s=>[s.lat,s.lng])),{padding:[30,30]});
     const miss=data.stops.length-p.length;
     if(start!==null&&t)start=`Inicia la ruta aprox. a las ${hhmm(start)}.`;else start='Escribe en el menú la hora de llegada para saber cuándo iniciar.';
-    say(`${start} ${$('summary').textContent}`+(miss?` Quedaron fuera ${miss} paradas sin pin.`:''));
+    say(trip&&trip.back===back?'Ruta en curso.':`${start} ${$('summary').textContent}`+(miss?` Quedaron fuera ${miss} paradas sin pin.`:''));
     if(!quiet)menu(false);
   }catch(e){if(mine===asked){clearRoute();say('No se pudo calcular la ruta: '+e.message)}}
 }
@@ -257,9 +256,13 @@ const saveTrip=()=>{try{localStorage.setItem(TKEY,JSON.stringify(trip))}catch{sa
 $('end').onclick=()=>{
   if($('end').textContent==='Terminar'&&!$('ok').disabled){$('end').textContent='¿Terminar?';return}
   trip=null;try{localStorage.removeItem(TKEY)}catch{}
-  last=null;asked++;clearRoute();say('Ruta terminada.');
+  last=null;asked++;clearRoute();$('fromMe').checked=false;$('pick').hidden=true;$('end').textContent='Terminar';$('ok').onclick=null;
+  render();const all=located();if(all.length)map.fitBounds(L.latLngBounds(all.map(x=>[x.lat,x.lng])),{padding:[60,60],maxZoom:16});
+  say('Ruta terminada. Puedes iniciar otra.');
 };
 $('undo').onclick=()=>{trip.done.pop();saveTrip();show(trip.back,true)};
+const recalc2=()=>{if(located().length>1)show(trip.back,true)};
+const tick=()=>$('clock').textContent='🕒 '+new Date().toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit',hour12:false});tick();setInterval(tick,5000);
 $('start').onclick=()=>{$('pick').hidden=!$('pick').hidden};
 for(const [id,back] of [['goIda',false],['goVuelta',true]])$(id).onclick=async()=>{$('pick').hidden=true;menu(false);
   if(trip&&trip.back===back&&trip.done.length&&trip.done.length<located().length)say('Se continúa la ruta donde quedó.');else{trip={back,done:[]};saveTrip()}
