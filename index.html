@@ -20,6 +20,7 @@
 html,body{height:100%;margin:0}
 body{font:16px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
 #mapBase{position:absolute;inset:0;z-index:0}#map{height:100%;position:relative;z-index:1;background:transparent}#map.leaflet-container{background:transparent}#map .leaflet-tile-pane{display:none}
+#map{pointer-events:none}#map .leaflet-marker-pane,#map .leaflet-tooltip-pane,#map .leaflet-popup-pane{pointer-events:auto}#mapBase .maplibregl-ctrl-top-left{top:78px;left:8px}#mapBase .maplibregl-ctrl-group{border-radius:9px;box-shadow:0 2px 8px #0004}@media(min-width:601px){#mapBase .maplibregl-ctrl-top-left{top:12px;left:12px}}
 #top{position:fixed;z-index:1100;top:calc(8px + env(safe-area-inset-top));left:56px;right:8px;display:flex;gap:6px;align-items:flex-start}
 #top #msg{flex:1;margin:0;background:var(--bg);border-radius:8px;box-shadow:0 1px 6px #0006}
 #editBar{position:fixed;z-index:1100;left:8px;right:8px;bottom:calc(28px + env(safe-area-inset-bottom));justify-content:center}
@@ -255,7 +256,7 @@ body:has(#cloud:not([hidden])) #offlineStatus{display:none}
 <section id="offlineTools">
 <strong>Modo sin conexión</strong>
 <div class="row"><label>Mapa vectorial local (.pmtiles) <input id="pmtilesFile" type="file" accept=".pmtiles,application/octet-stream"></label><button id="removeVectorMap">Quitar mapa vectorial</button></div><p id="vectorMapStatus" role="status">No hay un mapa vectorial local cargado. Importa un archivo PMTiles regional.</p>
-<p><small>Motor vectorial: MapLibre GL JS + PMTiles. La base cartográfica y los estilos vectoriales se dibujan en MapLibre GL nativo. Las capas operativas de puntos y recorridos se migrarán por etapas.</small></p>
+<p><small>Motor cartográfico: MapLibre GL nativo. La cámara, gestos táctiles, zoom y orientación ya los controla MapLibre; Leaflet permanece temporalmente como capa de compatibilidad para elementos operativos que siguen migrándose.</small></p>
 <div class="row"><label>Zoom mínimo <input id="offlineMinZoom" type="number" min="1" max="18" value="12" style="width:5em"></label><label>Zoom máximo <input id="offlineMaxZoom" type="number" min="1" max="19" value="15" style="width:5em"></label></div>
 <div class="row"><button id="estimateMap">Estimar zona visible</button><button class="main" id="downloadMap">Descargar mapa</button><button id="pauseMap" hidden>Pausar</button><button id="cancelMap" hidden>Detener</button></div>
 <p id="mapEstimate" role="status">Mueve y ajusta el mapa a la zona que quieras guardar; después estima y descarga.</p>
@@ -263,6 +264,7 @@ body:has(#cloud:not([hidden])) #offlineStatus{display:none}
 <div id="mapPacks" aria-live="polite"></div><p id="storageUsage"><small>Calculando almacenamiento…</small></p>
 <p><small>OpenStreetMap estándar no permite descargas masivas ni uso offline desde su servidor público. No se habilitan descargas para tile.openstreetmap.org. La descarga requiere un proveedor compatible con CORS y permiso explícito para almacenamiento offline.</small></p>
 </section>
+<p id="appVersion" style="margin:14px 2px 2px;padding-top:10px;border-top:1px solid var(--line);font-size:12px;opacity:.72;text-align:right">Rutas EMZ · Versión 0.9.0 · MapLibre nativo</p>
 </details>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -341,14 +343,16 @@ function installRasterCacheProtocol(){
 const nativeRasterStyle=()=>({version:8,sources:{rutasRaster:{type:'raster',tiles:['rutas-cache://tiles/{z}/{x}/{y}?provider='+encodeURIComponent(data.cfg.tiles)],tileSize:256,attribution:data.cfg.attr,maxzoom:19}},layers:[{id:'rutasRaster',type:'raster',source:'rutasRaster'}]});
 installRasterCacheProtocol();
 const nativeMap=new maplibregl.Map({container:'mapBase',style:nativeRasterStyle(),center:initialCenter,zoom:14,maxZoom:19,attributionControl:true,dragRotate:true,touchZoomRotate:true,pitchWithRotate:false});
-const map=L.map('map',{maxZoom:19,zoomControl:true,zoomAnimation:false,fadeAnimation:false,markerZoomAnimation:false}).setView([19.7047,-103.4617],14);
+const map=L.map('map',{maxZoom:19,zoomControl:false,zoomAnimation:false,fadeAnimation:false,markerZoomAnimation:false,dragging:false,touchZoom:false,doubleClickZoom:false,scrollWheelZoom:false,boxZoom:false,keyboard:false}).setView([19.7047,-103.4617],14);
 let syncingCamera=false;
 function syncNativeFromLeaflet(){if(syncingCamera||!nativeMap||!nativeMap.loaded())return;syncingCamera=true;nativeMap.jumpTo({center:[map.getCenter().lng,map.getCenter().lat],zoom:map.getZoom(),bearing:nativeMap.getBearing()});syncingCamera=false;}
 function syncLeafletFromNative(){if(syncingCamera||!nativeMap)return;syncingCamera=true;const c=nativeMap.getCenter();map.setView([c.lat,c.lng],nativeMap.getZoom(),{animate:false});syncingCamera=false;}
 map.on('moveend zoomend rotateend',syncNativeFromLeaflet);
 nativeMap.on('moveend',syncLeafletFromNative);
 nativeMap.on('style.load',syncNativeFromLeaflet);
-nativeMap.on('load',()=>{syncNativeFromLeaflet();nativeMap.resize()});
+nativeMap.on('load',()=>{nativeMap.addControl(new maplibregl.NavigationControl({showCompass:false,visualizePitch:false}),'top-left');syncLeafletFromNative();nativeMap.resize()});
+nativeMap.on('click',e=>map.fire('click',{latlng:L.latLng(e.lngLat.lat,e.lngLat.lng),originalEvent:e.originalEvent}));
+nativeMap.on('dragstart',()=>map.fire('dragstart'));
 window.addEventListener('resize',()=>nativeMap.resize());
 let base;
 let maplibreProtocol=null;
