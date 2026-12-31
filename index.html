@@ -184,7 +184,7 @@ function setVectorBase(file){
     if(header.tileType!==1)throw new Error('El archivo no contiene teselas vectoriales MVT.');
     if(vectorBase)map.removeLayer(vectorBase);
     if(base){map.removeLayer(base);base=null}
-    vectorBase=protomapsL.leafletLayer({url:source,flavor:'light',lang:'es',attribution:'© OpenStreetMap contributors',maxDataZoom:header.maxZoom});
+    vectorBase=protomapsL.leafletLayer({url:archive,flavor:'light',lang:'es',attribution:'© OpenStreetMap contributors',maxDataZoom:header.maxZoom});
     vectorBase.addTo(map);map.setMaxZoom(19);
     const bounds=L.latLngBounds([header.minLat,header.minLon],[header.maxLat,header.maxLon]);
     map.fitBounds(bounds,{padding:[20,20],maxZoom:Math.min(15,header.maxZoom)});
