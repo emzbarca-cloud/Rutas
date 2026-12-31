@@ -19,7 +19,7 @@
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{font:16px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
-#map{height:100%}
+#mapBase{position:absolute;inset:0;z-index:0}#map{height:100%;position:relative;z-index:1;background:transparent}#map .leaflet-tile-pane{display:none}
 #top{position:fixed;z-index:1100;top:calc(8px + env(safe-area-inset-top));left:56px;right:8px;display:flex;gap:6px;align-items:flex-start}
 #top #msg{flex:1;margin:0;background:var(--bg);border-radius:8px;box-shadow:0 1px 6px #0006}
 #editBar{position:fixed;z-index:1100;left:8px;right:8px;bottom:calc(28px + env(safe-area-inset-bottom));justify-content:center}
@@ -222,6 +222,7 @@ body:has(#cloud:not([hidden])) #offlineStatus{display:none}
 </style>
 </head>
 <body>
+<div id="mapBase" aria-hidden="true"></div>
 <div id="map"></div>
 <div id="offlineStatus" data-state="online" role="status">● Online · Guardado local</div>
 <button id="here" aria-label="Centrar mapa en mi ubicación" title="Centrar mapa en mi ubicación">◎</button>
@@ -254,7 +255,7 @@ body:has(#cloud:not([hidden])) #offlineStatus{display:none}
 <section id="offlineTools">
 <strong>Modo sin conexión</strong>
 <div class="row"><label>Mapa vectorial local (.pmtiles) <input id="pmtilesFile" type="file" accept=".pmtiles,application/octet-stream"></label><button id="removeVectorMap">Quitar mapa vectorial</button></div><p id="vectorMapStatus" role="status">No hay un mapa vectorial local cargado. Importa un archivo PMTiles regional.</p>
-<p><small>Motor vectorial: MapLibre GL JS + PMTiles. Los puntos y rutas siguen usando la capa de compatibilidad Leaflet. Importa un archivo PMTiles para activar el mapa vectorial local.</small></p>
+<p><small>Motor vectorial: MapLibre GL JS + PMTiles. La base cartográfica y los estilos vectoriales se dibujan en MapLibre GL nativo. Las capas operativas de puntos y recorridos se migrarán por etapas.</small></p>
 <div class="row"><label>Zoom mínimo <input id="offlineMinZoom" type="number" min="1" max="18" value="12" style="width:5em"></label><label>Zoom máximo <input id="offlineMaxZoom" type="number" min="1" max="19" value="15" style="width:5em"></label></div>
 <div class="row"><button id="estimateMap">Estimar zona visible</button><button class="main" id="downloadMap">Descargar mapa</button><button id="pauseMap" hidden>Pausar</button><button id="cancelMap" hidden>Detener</button></div>
 <p id="mapEstimate" role="status">Mueve y ajusta el mapa a la zona que quieras guardar; después estima y descarga.</p>
@@ -268,7 +269,6 @@ body:has(#cloud:not([hidden])) #offlineStatus{display:none}
 <script src="https://unpkg.com/leaflet-rotate@0.6.2/dist/leaflet-rotate.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.js"></script>
 <script src="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
-<script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js"></script>
 <script src="https://unpkg.com/pmtiles@4.5.0/dist/pmtiles.js"></script>
 <script src="https://unpkg.com/@protomaps/basemaps@5.7.2/dist/basemaps.js"></script>
 <script>
@@ -320,7 +320,17 @@ function initStorage(){
   updateOfflineStatus();
 }
 
-const map=L.map('map',{maxZoom:19,rotate:true,touchRotate:true,rotateControl:false}).setView([19.7047,-103.4617],14);
+const initialCenter=[-103.4617,19.7047];
+const nativeRasterStyle=()=>({version:8,sources:{rutasRaster:{type:'raster',tiles:[data.cfg.tiles],tileSize:256,attribution:data.cfg.attr,maxzoom:19}},layers:[{id:'rutasRaster',type:'raster',source:'rutasRaster'}]});
+const nativeMap=new maplibregl.Map({container:'mapBase',style:nativeRasterStyle(),center:initialCenter,zoom:14,maxZoom:19,attributionControl:true,dragRotate:true,touchZoomRotate:true,pitchWithRotate:false});
+const map=L.map('map',{maxZoom:19,zoomControl:true,zoomAnimation:false,fadeAnimation:false,markerZoomAnimation:false}).setView([19.7047,-103.4617],14);
+let syncingCamera=false;
+function syncNativeFromLeaflet(){if(syncingCamera||!nativeMap||!nativeMap.loaded())return;syncingCamera=true;nativeMap.jumpTo({center:[map.getCenter().lng,map.getCenter().lat],zoom:map.getZoom(),bearing:-(map.getBearing?map.getBearing():0)});syncingCamera=false;}
+function syncLeafletFromNative(){if(syncingCamera||!nativeMap)return;syncingCamera=true;const c=nativeMap.getCenter();map.setView([c.lat,c.lng],nativeMap.getZoom(),{animate:false});syncingCamera=false;}
+map.on('moveend zoomend',syncNativeFromLeaflet);
+nativeMap.on('moveend',syncLeafletFromNative);
+nativeMap.on('load',()=>{syncNativeFromLeaflet();nativeMap.resize()});
+window.addEventListener('resize',()=>nativeMap.resize());
 let base;
 let maplibreProtocol=null;
 const TILE_CACHE_PREFIX='rutas-emz-tiles-';
@@ -338,34 +348,23 @@ const OfflineTileLayer=L.TileLayer.extend({
   }
 });
 function tileProviderKey(){return encodeURIComponent(data.cfg.tiles).replace(/%/g,'_').slice(0,100)}
-function setBase(){
-  if(vectorBase){map.removeLayer(vectorBase);vectorBase=null;}
-  if(base){base.remove();base=null;}
-  const a=document.createElement('span');a.textContent=data.cfg.attr;
-  base=new OfflineTileLayer(data.cfg.tiles,{maxZoom:19,attribution:a.innerHTML,referrerPolicy:'strict-origin-when-cross-origin'}).addTo(map);
-}
+function setBase(){if(!nativeMap)return;const style=nativeRasterStyle();if(nativeMap.isStyleLoaded())nativeMap.setStyle(style);else nativeMap.once('load',()=>nativeMap.setStyle(style));base=true;}
 let vectorBase=null,vectorArchiveId=null,activePmtilesArchive=null;
 function makeProtomapsStyle(sourceKey){
   return {version:8,glyphs:'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf',sprite:'https://protomaps.github.io/basemaps-assets/sprites/v4/light',sources:{rutas:{type:'vector',url:'pmtiles://'+sourceKey,attribution:'© OpenStreetMap contributors'}},layers:basemaps.layers('rutas',basemaps.namedFlavor('light'),{lang:'es'})};
 }
 function setVectorBase(file){
-  if(!window.pmtiles||!window.maplibregl||!window.basemaps||!L.maplibreGL)throw new Error('No se pudieron cargar MapLibre, PMTiles o los estilos Protomaps. Conéctate a Internet y recarga.');
+  if(!window.pmtiles||!window.maplibregl||!window.basemaps)throw new Error('No se pudieron cargar MapLibre, PMTiles o los estilos Protomaps. Conéctate a Internet y recarga.');
   const localFile=new File([file],'rutas-emz-local.pmtiles',{type:'application/octet-stream'});
   const archive=new pmtiles.PMTiles(new pmtiles.FileSource(localFile));
   return archive.getHeader().then(header=>{
     if(header.tileType!==1)throw new Error('El archivo no contiene teselas vectoriales MVT.');
     if(!maplibreProtocol){maplibreProtocol=new pmtiles.Protocol();maplibregl.addProtocol('pmtiles',maplibreProtocol.tile);}
-    maplibreProtocol.add(archive);
-    if(vectorBase){map.removeLayer(vectorBase);vectorBase=null;}
-    if(base){map.removeLayer(base);base=null;}
-    activePmtilesArchive=archive;
-    vectorBase=L.maplibreGL({style:makeProtomapsStyle(localFile.name),interactive:false,attribution:'© OpenStreetMap contributors'}).addTo(map);
-    map.setMaxZoom(19);
-    const bounds=L.latLngBounds([header.minLat,header.minLon],[header.maxLat,header.maxLon]);
-    map.fitBounds(bounds,{padding:[20,20],maxZoom:Math.min(15,header.maxZoom)});
-    $('vectorMapStatus').textContent='MapLibre activo · PMTiles local: '+file.name+' · datos zoom '+header.minZoom+'–'+header.maxZoom+'.';
-    vectorArchiveId=file.name;
-    return header;
+    maplibreProtocol.add(archive);activePmtilesArchive=archive;
+    nativeMap.setStyle(makeProtomapsStyle(localFile.name));
+    nativeMap.once('style.load',()=>{nativeMap.fitBounds([[header.minLon,header.minLat],[header.maxLon,header.maxLat]],{padding:20,maxZoom:Math.min(15,header.maxZoom),duration:0});syncLeafletFromNative();});
+    $('vectorMapStatus').textContent='MapLibre nativo activo · PMTiles local: '+file.name+' · datos zoom '+header.minZoom+'–'+header.maxZoom+'.';
+    vectorArchiveId=file.name;return header;
   });
 }
 async function restoreVectorMap(){
@@ -399,7 +398,7 @@ $('pmtilesFile').onchange=async e=>{
 };
 $('removeVectorMap').onclick=async()=>{
   if(!confirm('¿Quitar el mapa vectorial guardado en este dispositivo? Tus paradas y rutas no se eliminarán.'))return;
-  try{if(db)await new Promise((resolve,reject)=>{const tx=db.transaction('pmtiles','readwrite');tx.objectStore('pmtiles').delete('active');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});if(vectorBase)map.removeLayer(vectorBase);vectorBase=null;vectorArchiveId=null;setBase();$('vectorMapStatus').textContent='Mapa vectorial eliminado. Se usa el proveedor raster configurado.';say('Mapa vectorial eliminado.')}
+  try{if(db)await new Promise((resolve,reject)=>{const tx=db.transaction('pmtiles','readwrite');tx.objectStore('pmtiles').delete('active');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});vectorArchiveId=null;setBase();$('vectorMapStatus').textContent='Mapa vectorial eliminado. Se usa el proveedor raster configurado.';say('Mapa vectorial eliminado.')}
   catch(e){say('No se pudo eliminar el mapa: '+e.message)}
 };
 const cluster=L.markerClusterGroup({disableClusteringAtZoom:16,maxClusterRadius:40}).addTo(map);
