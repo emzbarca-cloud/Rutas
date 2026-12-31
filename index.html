@@ -270,7 +270,7 @@ body:has(#cloud:not([hidden])) #offlineStatus{display:none}
 <script>
 const $=id=>document.getElementById(id), KEY='paradas-v1';
 const say=t=>$('msg').textContent=t;
-let data={stops:[],cfg:{tiles:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',attr:'© colaboradores de OpenStreetMap',osrm:'https://router.project-osrm.org',geo:'',vh:'https://valhalla1.openstreetmap.de',alt:'2.8',anc:'2.1',lar:'6.7'}};
+let data={stops:[],cfg:{tiles:'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',attr:'© OpenStreetMap contributors © CARTO',osrm:'https://router.project-osrm.org',geo:'',vh:'https://valhalla1.openstreetmap.de',alt:'2.8',anc:'2.1',lar:'6.7'}};
 const valid=s=>s&&typeof s.name==='string'&&(s.lat===null&&s.lng===null||Number.isFinite(s.lat)&&Number.isFinite(s.lng)&&Math.abs(s.lat)<=90&&Math.abs(s.lng)<=180);
 let readFailed=false,localDataLoaded=false;
 try{const raw=localStorage.getItem(KEY);if(raw){const d=JSON.parse(raw);if(!d.stops.every(valid))throw 0;data={stops:d.stops,cfg:{...data.cfg,...d.cfg},times:{...d.times}};localDataLoaded=true}}
@@ -349,7 +349,7 @@ function tileProviderKey(){return encodeURIComponent(data.cfg.tiles).replace(/%/
 function setBase(){if(!nativeMap)return;const style=nativeRasterStyle();if(nativeMap.isStyleLoaded())nativeMap.setStyle(style);else nativeMap.once('load',()=>nativeMap.setStyle(style));base=true;}
 let vectorBase=null,vectorArchiveId=null,activePmtilesArchive=null;
 function makeProtomapsStyle(sourceKey){
-  return {version:8,glyphs:'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf',sprite:'https://protomaps.github.io/basemaps-assets/sprites/v4/light',sources:{rutas:{type:'vector',url:'pmtiles://'+sourceKey,attribution:'© OpenStreetMap contributors'}},layers:basemaps.layers('rutas',basemaps.namedFlavor('light'),{lang:'es'})};
+  return {version:8,glyphs:'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf',sprite:'https://protomaps.github.io/basemaps-assets/sprites/v4/dark',sources:{rutas:{type:'vector',url:'pmtiles://'+sourceKey,attribution:'© OpenStreetMap contributors'}},layers:basemaps.layers('rutas',basemaps.namedFlavor('dark'),{lang:'es'})};
 }
 function setVectorBase(file){
   if(!window.pmtiles||!window.maplibregl||!window.basemaps)throw new Error('No se pudieron cargar MapLibre, PMTiles o los estilos Protomaps. Conéctate a Internet y recarga.');
