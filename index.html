@@ -9,16 +9,15 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
 <title>Rutas EMZ</title>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.css">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.css">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.css">
 <style>
 :root{color-scheme:light dark;--bg:#f3f6f4;--ink:#14332b;--line:#c4d3cc;--go:#0b6e4f;--back:#b23a6b;--sun:#f2b705}
 @media(prefers-color-scheme:dark){:root{--bg:#10211c;--ink:#e6f0ec;--line:#33504655}}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{font:16px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
-#map{height:100%}
+#mapBase{position:absolute;inset:0;z-index:0}
+#mapBase .maplibregl-ctrl-top-left{top:78px;left:8px}#mapBase .maplibregl-ctrl-group{border-radius:9px;box-shadow:0 2px 8px #0004}@media(min-width:601px){#mapBase .maplibregl-ctrl-top-left{top:12px;left:12px}}
 #top{position:fixed;z-index:1100;top:calc(8px + env(safe-area-inset-top));left:56px;right:8px;display:flex;gap:6px;align-items:flex-start}
 #top #msg{flex:1;margin:0;background:var(--bg);border-radius:8px;box-shadow:0 1px 6px #0006}
 #editBar{position:fixed;z-index:1100;left:8px;right:8px;bottom:calc(28px + env(safe-area-inset-bottom));justify-content:center}
@@ -37,15 +36,16 @@ li small{display:block;margin-bottom:6px}
 .pin.edit{background:var(--sun);color:#000}
 pre{white-space:pre;overflow:auto;font-size:13px}
 @media(min-width:800px){#panel{left:auto;top:64px;width:380px;max-height:none}}
-#here{position:fixed;z-index:1000;right:8px;bottom:90px;width:48px;font-size:22px}
+#here{position:fixed;z-index:1000;right:8px;bottom:90px;width:48px;font-size:22px}#headingMode{position:fixed;z-index:1000;right:8px;bottom:146px;width:48px;min-height:48px;font-size:20px;border-radius:50%;box-shadow:0 2px 8px #0005}#headingMode[aria-pressed=true]{background:var(--go);color:white;border-color:var(--go)}
 table{border-collapse:collapse;font-size:13px;white-space:nowrap}td,th{border:1px solid var(--line);padding:4px}
 .wrap{overflow:auto}li input,li select{width:100%;margin-bottom:4px}#manual[hidden]{display:none}
-#go{position:fixed;z-index:1000;left:10px;right:66px;bottom:calc(26px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;max-width:420px}
-#go button{border-radius:999px;box-shadow:0 3px 10px #0005;font-weight:600}#start,#ok{min-height:54px}#start{align-self:flex-start;padding:0 26px}
-#acts{display:flex;flex-wrap:wrap;gap:6px;margin:0}#ok{flex:1 0 100%}#undo,#end{flex:1;min-height:40px;font-size:14px}
+#go{position:fixed;z-index:1000;left:10px;right:66px;bottom:calc(12px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:5px;max-width:420px;pointer-events:none}
+#go button{pointer-events:auto;border-radius:999px;box-shadow:0 2px 7px #0004;font-weight:600}#start,#ok{min-height:46px}#start{align-self:flex-start;padding:0 20px}
+#acts{display:flex;flex-wrap:wrap;gap:5px;margin:0}#ok{flex:1 0 100%}#undo,#end{flex:1;min-height:36px;font-size:13px}
 #pick{margin:0}#pick button{flex:1}#editBar:not([hidden])~#go{display:none}
-#cloud{align-self:flex-start;background:var(--bg);border-radius:22px;padding:8px 16px;box-shadow:0 3px 12px #0005;text-align:center}
-#cloud b{display:block;font-size:24px}
+#cloud{align-self:flex-start;width:min(100%,270px);background:rgba(255,255,255,.96);color:#17231f;border-radius:13px;padding:8px 11px;box-shadow:0 2px 10px #0004;text-align:left;border:1px solid #dbe5df;backdrop-filter:blur(8px)}
+#cloud .navTop{display:flex;align-items:center;justify-content:space-between;gap:6px}#navBadge{font-size:9px;font-weight:800;letter-spacing:.07em;color:#087653}#clock{font-size:11px!important;font-weight:700;color:#53645d}#due{display:block;font-size:14px;font-weight:750;line-height:1.15;margin:3px 0 5px}#cloud .navMetric{display:flex;align-items:baseline;gap:6px;border-top:1px solid #e4ebe7;padding-top:4px}#navDistance{font-size:21px;font-weight:850;letter-spacing:-.04em;color:#087653}#navDistanceLabel{font-size:10px;color:#53645d}#navHint{display:block;color:#63736c;font-size:10px;margin-top:2px}
+@media(max-width:600px){#cloud{position:fixed;top:calc(58px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(270px,calc(100vw - 96px));max-width:270px}#go{left:8px;right:62px;bottom:calc(8px + env(safe-area-inset-bottom))}#top #msg{max-width:calc(100vw - 112px);font-size:12px;padding:6px}#top{right:6px;left:52px;gap:4px}#headingMode{bottom:132px}#here{bottom:78px}}
 #offlineStatus{position:fixed;z-index:1200;right:8px;top:calc(54px + env(safe-area-inset-top));padding:5px 9px;border-radius:18px;background:var(--bg);box-shadow:0 1px 6px #0005;font-size:12px}
 #offlineStatus[data-state="offline"]{border:1px solid #b23a6b}
 #offlineStatus[data-state="online"]{border:1px solid #0b6e4f}
@@ -58,14 +58,176 @@ table{border-collapse:collapse;font-size:13px;white-space:nowrap}td,th{border:1p
 #summary:empty::before{content:"Marca al menos 2 puntos para calcular el tiempo."}
 .head{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:700}#list .head input{width:24px;height:24px;min-height:0;margin:0;flex:none}
 </style>
+<style>
+
+/* RUTAS EMZ RESPONSIVE NAV LAYOUT v1
+   Zonas separadas: cabecera, estado, instrucciones y controles. */
+#top{
+  z-index:1250;left:10px;right:10px;top:calc(8px + env(safe-area-inset-top));
+  align-items:stretch;gap:8px;
+}
+#top #msg{min-width:0;max-width:none;overflow-wrap:anywhere}
+#top #menu{flex:0 0 auto;white-space:nowrap}
+#offlineStatus{
+  z-index:1150;top:calc(58px + env(safe-area-inset-top));right:12px;left:auto;
+  max-width:calc(100vw - 24px);font-size:11px;padding:4px 8px;
+}
+#cloud{
+  position:fixed;z-index:1120;top:calc(94px + env(safe-area-inset-top));
+  left:50%;right:auto;bottom:auto;transform:translateX(-50%);
+  width:min(360px,calc(100vw - 24px));max-width:360px;
+  max-height:24dvh;overflow:auto;
+  border-radius:15px;padding:9px 13px;
+  box-shadow:0 5px 22px #0003;
+}
+#cloud #due{font-size:15px}
+#cloud #navDistance{font-size:23px}
+#go{
+  z-index:1080;left:12px;right:76px;
+  bottom:calc(12px + env(safe-area-inset-bottom));
+  max-width:430px;gap:7px;
+}
+#acts{gap:6px}
+#ok{min-height:48px!important}
+#undo,#end{min-height:40px}
+#here,#headingMode{z-index:1090;right:12px;width:48px;height:48px}
+#here{bottom:calc(14px + env(safe-area-inset-bottom))}
+#headingMode{bottom:calc(72px + env(safe-area-inset-bottom))}
+#editBar{
+  z-index:1300;left:12px;right:12px;
+  bottom:calc(12px + env(safe-area-inset-bottom));
+  background:var(--bg);padding:7px;border-radius:14px;
+  box-shadow:0 2px 14px #0004;
+}
+#panel{
+  z-index:1400;overscroll-behavior:contain;
+  scrollbar-gutter:stable; -webkit-overflow-scrolling:touch;
+}
+body:has(#cloud:not([hidden])) #offlineStatus{display:none}
+@media(max-width:600px){
+  #top{left:8px;right:8px;gap:6px}
+  #top #msg{font-size:12px;line-height:1.3;padding:6px}
+  #top #menu{min-height:40px;padding:5px 10px;font-size:13px}
+  #offlineStatus{top:calc(55px + env(safe-area-inset-top));right:10px}
+  #cloud{
+    top:calc(91px + env(safe-area-inset-top));
+    width:min(350px,calc(100vw - 20px));max-width:350px;
+    max-height:22dvh;padding:8px 11px;
+  }
+  #go{
+    left:8px;right:66px;bottom:calc(8px + env(safe-area-inset-bottom));
+    max-width:none;
+  }
+  #here,#headingMode{right:8px;width:46px;height:46px}
+  #here{bottom:calc(8px + env(safe-area-inset-bottom))}
+  #headingMode{bottom:calc(62px + env(safe-area-inset-bottom))}
+  #panel{
+    left:0;right:0;top:auto;bottom:0;width:100%;
+    max-height:min(72dvh,720px);height:auto;
+    border-radius:20px 20px 0 0;
+    padding:12px 14px calc(18px + env(safe-area-inset-bottom));
+  }
+  #panel::before{
+    content:"";display:block;width:38px;height:4px;border-radius:9px;
+    background:var(--line);margin:0 auto 10px;
+  }
+  #editBar{left:8px;right:8px;justify-content:center;flex-wrap:nowrap}
+  #editBar button{flex:1}
+}
+@media(min-width:601px){
+  #cloud{left:50%;top:82px;width:min(360px,calc(100vw - 420px))}
+  #panel{z-index:1400;top:64px;bottom:12px;right:12px;left:auto;width:390px;max-height:none;border-radius:16px}
+  #go{left:16px;right:84px;bottom:16px}
+  #here{right:16px;bottom:16px}
+  #headingMode{right:16px;bottom:74px}
+}
+@media(max-height:560px) and (orientation:landscape){
+  #cloud{top:calc(60px + env(safe-area-inset-top));left:12px;transform:none;width:min(310px,42vw);max-height:30dvh}
+  #top{right:8px;left:8px}
+  #panel{max-height:82dvh}
+}
+
+</style>
+<style>
+
+/* RUTAS EMZ COMPACT ACTION BAR v2 */
+#go{
+  left:10px;right:68px;bottom:calc(10px + env(safe-area-inset-bottom));
+  gap:5px;max-width:520px;
+}
+#acts{
+  display:flex;flex-wrap:nowrap;align-items:stretch;gap:6px;
+  width:100%;margin:0;
+}
+#acts #ok{
+  flex:1 1 58%;min-width:0;min-height:42px!important;height:42px;
+  padding:5px 10px;font-size:13px;line-height:1.15;
+  white-space:normal;overflow:hidden;text-overflow:ellipsis;
+}
+#acts #undo,#acts #end{
+  flex:0 1 21%;min-width:0;min-height:42px;height:42px;
+  padding:4px 7px;font-size:12px;line-height:1.1;
+}
+#start{min-height:42px;padding:0 15px;font-size:13px}
+#here{
+  right:12px;bottom:calc(66px + env(safe-area-inset-bottom));
+  width:46px;height:46px;min-height:46px;border-radius:50%;
+  background:#fff;color:#0b6e4f;border:2px solid #0b6e4f;
+  box-shadow:0 2px 9px #0004;font-size:23px;
+}
+#here:active{transform:scale(.94)}
+#headingMode{
+  right:12px;bottom:calc(120px + env(safe-area-inset-bottom));
+  width:46px;height:46px;min-height:46px;
+}
+@media(max-width:600px){
+  #go{left:9px;right:66px;bottom:calc(9px + env(safe-area-inset-bottom));gap:5px}
+  #acts{gap:5px}
+  #acts #ok{flex-basis:56%;font-size:12px;padding:4px 7px}
+  #acts #undo,#acts #end{flex-basis:22%;font-size:11px;padding:3px 4px}
+  #here{right:9px;bottom:calc(62px + env(safe-area-inset-bottom))}
+  #headingMode{right:9px;bottom:calc(115px + env(safe-area-inset-bottom))}
+}
+@media(max-width:380px){
+  #go{right:62px}
+  #acts #ok{font-size:11px}
+  #acts #undo,#acts #end{font-size:10px}
+}
+
+</style>
+<style>
+
+/* RUTAS EMZ ZOOM CONTROL CLEARANCE v1 */
+@media(max-width:600px){
+  /* Keep MapLibre's +/- control below the fixed status/menu header. */
+  #map .maplibre-top.maplibre-left{
+    top:78px;
+    left:8px;
+    z-index:1000;
+  }
+  #map .maplibre-control-zoom{
+    margin:0;
+    box-shadow:0 2px 8px #0004;
+  }
+  #map .maplibre-control-zoom a{
+    width:38px;
+    height:38px;
+    line-height:38px;
+    font-size:21px;
+  }
+}
+
+</style>
 </head>
 <body>
+<div id="mapBase" aria-hidden="true"></div>
 <div id="map"></div>
 <div id="offlineStatus" data-state="online" role="status">● Online · Guardado local</div>
-<button id="here" aria-label="Ir a mi ubicación">◎</button>
+<button id="here" aria-label="Centrar mapa en mi ubicación" title="Centrar mapa en mi ubicación">◎</button>
+<button id="headingMode" aria-label="Activar orientación según GPS" aria-pressed="false" title="Orientación GPS">➤</button>
 <div id="top"><p id="msg" role="status">Agrega una parada y toca «Colocar pin».</p><button class="main" id="menu" aria-expanded="false" aria-controls="panel">☰ Menú</button></div>
 <div class="row" id="editBar" hidden><button class="main" id="save">Guardar ubicación</button><button id="cancel">Cancelar</button></div>
-<div id="go"><div id="cloud" hidden><b id="clock"></b><span id="due"></span></div><div class="row" id="pick" hidden><button id="goIda">Ida</button><button id="goVuelta">Regreso</button></div><div class="row" id="acts" hidden><button class="main" id="ok" style="min-height:56px"></button><button id="undo">Deshacer</button><button id="end">Terminar</button></div><button class="main" id="start">▶ Iniciar ruta</button></div>
+<div id="go"><div id="cloud" hidden><div class="navTop"><span id="navBadge">SIGUIENTE PARADA</span><b id="clock"></b></div><strong id="due"></strong><div class="navMetric"><b id="navDistance">--</b><span id="navDistanceLabel">hasta la parada</span></div><small id="navHint">Sigue la ruta marcada</small></div><div class="row" id="pick" hidden><button id="goIda">Ida</button><button id="goVuelta">Regreso</button></div><div class="row" id="acts" hidden><button class="main" id="ok" style="min-height:56px"></button><button id="undo">Deshacer</button><button id="end">Terminar</button></div><button class="main" id="start">▶ Iniciar ruta</button></div>
 <main id="panel" hidden>
 <div class="row"><input id="name" placeholder="Nombre de la parada" aria-label="Nombre de la parada"><button class="main" id="add">Agregar parada</button><button id="coordBtn">Ingresar coordenadas</button></div>
 <div class="row" id="manual" hidden><input id="lat" inputmode="text" placeholder="Latitud" aria-label="Latitud"><input id="lng" inputmode="text" placeholder="Longitud" aria-label="Longitud"><button class="main" id="place">Colocar pin</button><button id="gps">Obtener ubicación GPS</button><button id="hide">Ocultar</button></div>
@@ -90,18 +252,21 @@ table{border-collapse:collapse;font-size:13px;white-space:nowrap}td,th{border:1p
 <div class="row"><button id="apply">Guardar configuración</button><button id="exp">Exportar respaldo</button><label>Importar respaldo <input type="file" id="imp" accept=".json"></label></div>
 <section id="offlineTools">
 <strong>Modo sin conexión</strong>
-<p><small>Los puntos y configuraciones se guardan localmente. Para descargar mapas, configura un proveedor que autorice expresamente el almacenamiento offline.</small></p>
+<div class="row"><label>Mapa vectorial local (.pmtiles) <input id="pmtilesFile" type="file" accept=".pmtiles,application/octet-stream"></label><button id="removeVectorMap">Quitar mapa vectorial</button></div><p id="vectorMapStatus" role="status">No hay un mapa vectorial local cargado. Importa un archivo PMTiles regional.</p>
+<p><small>Motor cartográfico: MapLibre GL nativo. Cámara, gestos, edición de pines, rutas y GPS.</small></p>
 <div class="row"><label>Zoom mínimo <input id="offlineMinZoom" type="number" min="1" max="18" value="12" style="width:5em"></label><label>Zoom máximo <input id="offlineMaxZoom" type="number" min="1" max="19" value="15" style="width:5em"></label></div>
-<div class="row"><button id="estimateMap">Estimar zona visible</button><button class="main" id="downloadMap">Descargar zona visible</button></div>
-<p id="mapEstimate" role="status">Selecciona una zona en el mapa para estimar sus teselas.</p>
+<div class="row"><button id="estimateMap">Estimar zona visible</button><button class="main" id="downloadMap">Descargar mapa</button><button id="pauseMap" hidden>Pausar</button><button id="cancelMap" hidden>Detener</button></div>
+<p id="mapEstimate" role="status">Mueve y ajusta el mapa a la zona que quieras guardar; después estima y descarga.</p>
 <div class="row"><button id="listMaps">Actualizar mapas guardados</button><button id="deleteMaps">Eliminar mapas offline</button></div>
 <div id="mapPacks" aria-live="polite"></div><p id="storageUsage"><small>Calculando almacenamiento…</small></p>
 <p><small>OpenStreetMap estándar no permite descargas masivas ni uso offline desde su servidor público. No se habilitan descargas para tile.openstreetmap.org. La descarga requiere un proveedor compatible con CORS y permiso explícito para almacenamiento offline.</small></p>
 </section>
+<p id="appVersion" style="margin:14px 2px 2px;padding-top:10px;border-top:1px solid var(--line);font-size:12px;opacity:.72;text-align:right">Rutas EMZ · Versión 0.9.3 · MapLibre nativo</p>
 </details>
 </main>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.js"></script>
+<script src="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/pmtiles@4.5.0/dist/pmtiles.js"></script>
+<script src="https://unpkg.com/@protomaps/basemaps@5.7.2/dist/basemaps.js"></script>
 <script>
 const $=id=>document.getElementById(id), KEY='paradas-v1';
 const say=t=>$('msg').textContent=t;
@@ -116,13 +281,13 @@ function persist(){
 }
 // IndexedDB es el almacenamiento principal duradero; localStorage se conserva como
 // respaldo compatible con versiones anteriores y para no romper el flujo síncrono original.
-const DB_NAME='rutas-emz-db',DB_VERSION=2;
+const DB_NAME='rutas-emz-db',DB_VERSION=3;
 let dbReady=null,db=null,idbError=false;
 function openDB(){
   if(!('indexedDB' in window))return Promise.reject(new Error('IndexedDB no está disponible'));
   return new Promise((resolve,reject)=>{
     const req=indexedDB.open(DB_NAME,DB_VERSION);
-    req.onupgradeneeded=()=>{const d=req.result;if(!d.objectStoreNames.contains('records'))d.createObjectStore('records',{keyPath:'key'});if(!d.objectStoreNames.contains('mapPacks'))d.createObjectStore('mapPacks',{keyPath:'id'});if(!d.objectStoreNames.contains('routes'))d.createObjectStore('routes',{keyPath:'key'})};
+    req.onupgradeneeded=()=>{const d=req.result;if(!d.objectStoreNames.contains('records'))d.createObjectStore('records',{keyPath:'key'});if(!d.objectStoreNames.contains('mapPacks'))d.createObjectStore('mapPacks',{keyPath:'id'});if(!d.objectStoreNames.contains('pmtiles'))d.createObjectStore('pmtiles',{keyPath:'id'});if(!d.objectStoreNames.contains('routes'))d.createObjectStore('routes',{keyPath:'key'})};
     req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||new Error('No se pudo abrir IndexedDB'));
   });
 }
@@ -136,6 +301,7 @@ window.addEventListener('online',updateOfflineStatus);window.addEventListener('o
 function initStorage(){
   dbReady=openDB().then(async d=>{
     db=d;
+    await restoreVectorMap();
     const saved=await idbGet('app-data');
     const savedTrip=await idbGet('trip');if(!trip&&savedTrip&&Array.isArray(savedTrip.done))trip=savedTrip;
     if(saved&&saved.stops&&Array.isArray(saved.stops)&&saved.stops.every(valid)&&(!localDataLoaded||readFailed)){
@@ -150,57 +316,145 @@ function initStorage(){
   updateOfflineStatus();
 }
 
-const map=L.map('map',{maxZoom:19}).setView([19.7047,-103.4617],14);
-let base;
+const initialCenter=[-103.4617,19.7047];
 const TILE_CACHE_PREFIX='rutas-emz-tiles-';
-const OfflineTileLayer=L.TileLayer.extend({
-  createTile(coords,done){
-    const tile=document.createElement('img');tile.alt='';tile.setAttribute('role','presentation');
-    const url=L.Util.template(this._url,{s:'a',x:coords.x,y:coords.y,z:coords.z});
-    const cacheName=TILE_CACHE_PREFIX+tileProviderKey();
-    caches.open(cacheName).then(async cache=>{
-      const cached=await cache.match(url);
-      if(cached){const blob=await cached.blob();tile.src=URL.createObjectURL(blob);tile.onload=()=>{URL.revokeObjectURL(tile.src);done(null,tile)};tile.onerror=()=>done(new Error('No se pudo mostrar una tesela guardada'),tile);return}
-      tile.onload=()=>done(null,tile);tile.onerror=()=>done(new Error('Tesela no disponible'),tile);tile.src=url;
-    }).catch(()=>{tile.onload=()=>done(null,tile);tile.onerror=()=>done(new Error('Tesela no disponible'),tile);tile.src=url});
-    return tile;
-  }
-});
-function tileProviderKey(){return encodeURIComponent(data.cfg.tiles).replace(/%/g,'_').slice(0,100)}
-function setBase(){
-  if(base)base.remove();
-  const a=document.createElement('span');a.textContent=data.cfg.attr;
-  base=new OfflineTileLayer(data.cfg.tiles,{maxZoom:19,attribution:a.innerHTML,referrerPolicy:'strict-origin-when-cross-origin'}).addTo(map);
+let rasterCacheProtocolReady=false;
+function installRasterCacheProtocol(){
+ if(rasterCacheProtocolReady)return;
+ maplibregl.addProtocol('rutas-cache',async params=>{
+   const u=new URL(params.url),parts=u.pathname.split('/').filter(Boolean),z=parts[0],x=parts[1],y=parts[2];
+   const provider=u.searchParams.get('provider')||data.cfg.tiles;
+   const realUrl=provider.replace('{s}','a').replace('{z}',z).replace('{x}',x).replace('{y}',y);
+   const cache=await caches.open(TILE_CACHE_PREFIX+tileProviderKey());
+   const saved=await cache.match(realUrl);
+   if(saved)return{data:await saved.arrayBuffer()};
+   const response=await fetch(realUrl,{mode:'cors',signal:params.abortController?.signal});
+   if(!response.ok)throw new Error('Tesela no disponible: '+response.status);
+   return{data:await response.arrayBuffer()};
+ });
+ rasterCacheProtocolReady=true;
 }
-const cluster=L.markerClusterGroup({disableClusteringAtZoom:16,maxClusterRadius:40}).addTo(map);
-const lines=L.layerGroup().addTo(map);
+const nativeRasterStyle=()=>({version:8,sources:{rutasRaster:{type:'raster',tiles:['rutas-cache://tiles/{z}/{x}/{y}?provider='+encodeURIComponent(data.cfg.tiles)],tileSize:256,attribution:data.cfg.attr,maxzoom:19}},layers:[{id:'rutasRaster',type:'raster',source:'rutasRaster'}]});
+installRasterCacheProtocol();
+const nativeMap=new maplibregl.Map({container:'mapBase',style:nativeRasterStyle(),center:initialCenter,zoom:14,maxZoom:19,attributionControl:true,dragRotate:true,touchZoomRotate:true,pitchWithRotate:false});
+nativeMap.on('style.load',()=>{ensureRouteLayers()});
+nativeMap.on('load',()=>{nativeMap.addControl(new maplibregl.NavigationControl({showCompass:false,visualizePitch:false}),'top-left');nativeMap.resize()});
+nativeMap.on('click',e=>{if(editing){setDraft([e.lngLat.lat,e.lngLat.lng]);say('Revisa la posición y toca «Guardar ubicación».')}});
+nativeMap.on('dragstart',()=>{followCamera=false});
+window.addEventListener('resize',()=>nativeMap.resize());
+let base;
+let maplibreProtocol=null;
+
+function tileProviderKey(){return encodeURIComponent(data.cfg.tiles).replace(/%/g,'_').slice(0,100)}
+function setBase(){if(!nativeMap)return;const style=nativeRasterStyle();if(nativeMap.isStyleLoaded())nativeMap.setStyle(style);else nativeMap.once('load',()=>nativeMap.setStyle(style));base=true;}
+let vectorBase=null,vectorArchiveId=null,activePmtilesArchive=null;
+function makeProtomapsStyle(sourceKey){
+  return {version:8,glyphs:'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf',sprite:'https://protomaps.github.io/basemaps-assets/sprites/v4/light',sources:{rutas:{type:'vector',url:'pmtiles://'+sourceKey,attribution:'© OpenStreetMap contributors'}},layers:basemaps.layers('rutas',basemaps.namedFlavor('light'),{lang:'es'})};
+}
+function setVectorBase(file){
+  if(!window.pmtiles||!window.maplibregl||!window.basemaps)throw new Error('No se pudieron cargar MapLibre, PMTiles o los estilos Protomaps. Conéctate a Internet y recarga.');
+  const localFile=new File([file],'rutas-emz-local.pmtiles',{type:'application/octet-stream'});
+  const archive=new pmtiles.PMTiles(new pmtiles.FileSource(localFile));
+  return archive.getHeader().then(header=>{
+    if(header.tileType!==1)throw new Error('El archivo no contiene teselas vectoriales MVT.');
+    if(!maplibreProtocol){maplibreProtocol=new pmtiles.Protocol();maplibregl.addProtocol('pmtiles',maplibreProtocol.tile);}
+    maplibreProtocol.add(archive);activePmtilesArchive=archive;
+    nativeMap.setStyle(makeProtomapsStyle(localFile.name));
+    nativeMap.once('style.load',()=>{nativeMap.fitBounds([[header.minLon,header.minLat],[header.maxLon,header.maxLat]],{padding:20,maxZoom:Math.min(15,header.maxZoom),duration:0});});
+    $('vectorMapStatus').textContent='MapLibre nativo activo · PMTiles local: '+file.name+' · datos zoom '+header.minZoom+'–'+header.maxZoom+'.';
+    vectorArchiveId=file.name;return header;
+  });
+}
+async function restoreVectorMap(){
+  if(!db)return;
+  try{
+    const req=db.transaction('pmtiles').objectStore('pmtiles').get('active');
+    req.onsuccess=async()=>{
+      const saved=req.result;if(!saved||!saved.blob)return;
+      try{const file=new File([saved.blob],saved.name||'mapa-regional.pmtiles',{type:'application/octet-stream'});await setVectorBase(file);$('vectorMapStatus').textContent='Mapa vectorial restaurado desde este dispositivo: '+file.name+'.'}
+      catch(e){$('vectorMapStatus').textContent='El mapa guardado no pudo abrirse: '+e.message}
+    };
+  }catch(e){$('vectorMapStatus').textContent='No se pudo recuperar el mapa local: '+e.message}
+}
+$('pmtilesFile').onchange=async e=>{
+  const file=e.target.files&&e.target.files[0];if(!file)return;
+  if(file.size>2*1024*1024*1024){say('El archivo supera el límite de 2 GB.');e.target.value='';return}
+  $('pmtilesFile').disabled=true;$('vectorMapStatus').textContent='Validando archivo vectorial…';
+  try{
+    await setVectorBase(file);
+    if(!db)throw new Error('IndexedDB aún no está disponible. Espera unos segundos y vuelve a importar.');
+    await new Promise((resolve,reject)=>{
+      const tx=db.transaction('pmtiles','readwrite');
+      tx.objectStore('pmtiles').put({id:'active',name:file.name,size:file.size,blob:file,updatedAt:new Date().toISOString()});
+      tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error||new Error('No se pudo guardar el archivo'));tx.onabort=()=>reject(tx.error||new Error('Guardado cancelado'));
+    });
+    try{await navigator.storage?.persist?.()}catch{}
+    $('vectorMapStatus').textContent='Mapa vectorial guardado en este dispositivo: '+file.name+' · '+(file.size/1048576).toFixed(1)+' MB. Puedes volver a abrir Rutas EMZ sin seleccionar el archivo.';
+    say('Mapa vectorial cargado y guardado en este dispositivo.');
+  }catch(err){$('vectorMapStatus').textContent='No se pudo activar el mapa: '+err.message;say('Error al importar PMTiles: '+err.message)}
+  finally{$('pmtilesFile').disabled=false;e.target.value='';}
+};
+$('removeVectorMap').onclick=async()=>{
+  if(!confirm('¿Quitar el mapa vectorial guardado en este dispositivo? Tus paradas y rutas no se eliminarán.'))return;
+  try{if(db)await new Promise((resolve,reject)=>{const tx=db.transaction('pmtiles','readwrite');tx.objectStore('pmtiles').delete('active');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});vectorArchiveId=null;setBase();$('vectorMapStatus').textContent='Mapa vectorial eliminado. Se usa el proveedor raster configurado.';say('Mapa vectorial eliminado.')}
+  catch(e){say('No se pudo eliminar el mapa: '+e.message)}
+};
+const routeSourceId='rutas-route';
+function ensureRouteLayers(){
+ if(!nativeMap.isStyleLoaded())return false;
+ if(!nativeMap.getSource(routeSourceId))nativeMap.addSource(routeSourceId,{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+ if(!nativeMap.getLayer('rutas-route-line'))nativeMap.addLayer({id:'rutas-route-line',type:'line',source:routeSourceId,filter:['==',['get','kind'],'route'],layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get','color'],'line-width':['get','width'],'line-opacity':['get','opacity']}});
+ if(!nativeMap.getLayer('rutas-route-active'))nativeMap.addLayer({id:'rutas-route-active',type:'line',source:routeSourceId,filter:['==',['get','kind'],'active'],layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get','color'],'line-width':['get','width'],'line-opacity':['get','opacity']}});
+ if(!nativeMap.getLayer('rutas-route-offpath'))nativeMap.addLayer({id:'rutas-route-offpath',type:'line',source:routeSourceId,filter:['==',['get','kind'],'offpath'],paint:{'line-color':'#f2b705','line-width':3,'line-dasharray':[2,2]}});
+ if(!nativeMap.getLayer('rutas-route-stops'))nativeMap.addLayer({id:'rutas-route-stops',type:'circle',source:routeSourceId,filter:['==',['get','kind'],'stop'],paint:{'circle-radius':['get','radius'],'circle-color':['get','color'],'circle-stroke-color':'#fff','circle-stroke-width':3}});
+ nativeMap.getSource(routeSourceId).setData({type:'FeatureCollection',features:routeFeatures});
+ return true;
+}
+let routeFeatures=[];
+function setNativeRouteFeatures(features){routeFeatures=features;if(ensureRouteLayers())nativeMap.getSource(routeSourceId).setData({type:'FeatureCollection',features});}
+function clearNativeRoute(){routeFeatures=[];if(ensureRouteLayers())nativeMap.getSource(routeSourceId).setData({type:'FeatureCollection',features:[]});}
+function routeLineFeature(id,coordinates,color,width,opacity,kind='route'){return{type:'Feature',properties:{id,kind,color,width,opacity},geometry:{type:'LineString',coordinates}};}
+function routeBounds(coordinates){const b=coordinates.reduce((a,c)=>({west:Math.min(a.west,c[0]),south:Math.min(a.south,c[1]),east:Math.max(a.east,c[0]),north:Math.max(a.north,c[1])}),{west:Infinity,south:Infinity,east:-Infinity,north:-Infinity});return[[b.west,b.south],[b.east,b.north]];}
+// Marcadores de paradas dibujados por MapLibre; MapLibre conserva por ahora edición/rutas heredadas.
+let nativeStopMarkers=[];
+let nativeStopsVisible=true;
+function clearNativeStopMarkers(){for(const marker of nativeStopMarkers)marker.remove();nativeStopMarkers=[];}
+function renderNativeStopMarkers(){
+  clearNativeStopMarkers();
+  if(!nativeStopsVisible)return;
+  data.stops.forEach((stop,index)=>{
+    if(stop.lat===null||stop.on===false||stop===editing)return;
+    const node=document.createElement('div');node.className='pin';node.textContent=String(index+1);
+    node.style.cssText=`width:32px;height:32px;background:${CATS[stop.cat]||CATS.Otro};`;
+    const popupNode=document.createElement('b');popupNode.textContent=`${stop.name} (${stop.cat||'Otro'})`;
+    const marker=new maplibregl.Marker({element:node,anchor:'center'})
+      .setLngLat([stop.lng,stop.lat])
+      .setPopup(new maplibregl.Popup({offset:18}).setDOMContent(popupNode))
+      .addTo(nativeMap);
+    nativeStopMarkers.push(marker);
+  });
+}
+function setNativeStopsVisible(visible){nativeStopsVisible=!!visible;if(nativeStopsVisible)renderNativeStopMarkers();else clearNativeStopMarkers();}
 const CATS={Otro:'#0b6e4f',Huerta:'#3f7d20',Parcela:'#8a6d1d',Domicilio:'#1d5fa8',Bodega:'#6b4a9c','Punto de reunión':'#b23a6b'};
-const icon=(n,edit,cat)=>L.divIcon({className:'',html:`<div class="pin${edit?' edit':''}" style="width:32px;height:32px;${edit?'':'background:'+(CATS[cat]||CATS.Otro)}">${n}</div>`,iconSize:[32,32],iconAnchor:[16,16]});
+const icon=(n,edit,cat)=>{const node=document.createElement('div');node.className='pin'+(edit?' edit':'');node.textContent=String(n);node.style.cssText=`width:32px;height:32px;${edit?'':'background:'+(CATS[cat]||CATS.Otro)}`;return node};
 let editing=null,draft=null;
 
-function clearRoute(){lines.clearLayers();$('summary').textContent='';$('detail').replaceChildren();$('acts').hidden=true;$('cloud').hidden=true;$('start').hidden=false;if($('pins').textContent==='Ocultar pines')cluster.addTo(map);$('table').textContent=''}
+function clearRoute(){clearNativeRoute();$('summary').textContent='';$('detail').replaceChildren();$('acts').hidden=true;$('cloud').hidden=true;$('start').hidden=false;$('table').textContent=''}
 function menu(open){$('panel').hidden=!open;$('menu').setAttribute('aria-expanded',open)}
 $('menu').onclick=()=>menu($('panel').hidden);
 function stopEdit(){if(draft)draft.remove();draft=editing=null;$('editBar').hidden=true;render()}
-function setDraft(ll){
-  ll=L.latLng(ll).wrap();
-  if(draft){draft.setLatLng(ll);return}
-  draft=L.marker(ll,{draggable:true,icon:icon(data.stops.indexOf(editing)+1,true),zIndexOffset:1000}).addTo(map);
-  draft.on('dragend',()=>say('Pin movido. Toca «Guardar ubicación».'));
-}
+function setDraft(ll){const lat=Math.max(-85.05112878,Math.min(85.05112878,+ll[0])),lng=((+ll[1]+540)%360)-180,point=[lng,lat];if(draft){draft.setLngLat(point);return}draft=new maplibregl.Marker({element:icon(data.stops.indexOf(editing)+1,true),draggable:true,anchor:'center'}).setLngLat(point).addTo(nativeMap);draft.on('dragend',()=>say('Pin movido. Toca «Guardar ubicación».'))}
 function startEdit(s){
   stopEdit();editing=s;menu(false);$('editBar').hidden=false;
-  if(s.lat!==null){setDraft([s.lat,s.lng]);map.setView([s.lat,s.lng],17)}
+  if(s.lat!==null){setDraft([s.lat,s.lng]);nativeMap.easeTo({center:[s.lng,s.lat],zoom:17,duration:350})}
   say(`Toca el mapa o arrastra el pin de «${s.name}» y después guarda.`);render();
 }
-map.on('click',e=>{if(editing){setDraft(e.latlng);say('Revisa la posición y toca «Guardar ubicación».')}});
 
 function button(text,fn){const b=document.createElement('button');b.textContent=text;b.onclick=fn;return b}
 function el(tag,text){const e=document.createElement(tag);e.textContent=text;return e}
 function render(){
-  cluster.clearLayers();$('list').replaceChildren();
+  renderNativeStopMarkers();$('list').replaceChildren();
   data.stops.forEach((s,i)=>{
-    if(s.lat!==null&&s.on!==false&&s!==editing)cluster.addLayer(L.marker([s.lat,s.lng],{icon:icon(i+1,false,s.cat)}).bindPopup(el('b',`${s.name} (${s.cat||'Otro'})`)));
     const li=document.createElement('li'),row=el('div','');row.className='row';
     li.append(el('b',`${i+1}. ${s.name}`),el('small',s.lat===null?'Sin ubicación':`${s.lat.toFixed(6)}, ${s.lng.toFixed(6)}${s.ref?'. '+s.ref:''}`));
     row.append(button(s.lat===null?'Colocar pin':'Mover pin',()=>startEdit(s)));
@@ -212,7 +466,7 @@ function render(){
     field('name','Nombre');field('cat','Categoría');field('desc','Descripción');field('notes','Observaciones');field('hints','Referencias para llegar');field('phone','Teléfono de contacto','tel');
     const hl=el('label','Hora de recogida '),hi=document.createElement('input');hi.type='time';hi.value=s.hora||'';hi.style.width='auto';
     hi.onchange=()=>{s.hora=hi.value;s.updated=new Date().toISOString();if(persist()){say('Hora de recogida guardada.');if(trip)recalc2()}};hl.append(hi);li.append(hl,det);
-    if(s.lat!==null)row.append(button('Ver en mapa',()=>{menu(false);map.setView([s.lat,s.lng],17)}));
+    if(s.lat!==null)row.append(button('Ver en mapa',()=>{menu(false);nativeMap.easeTo({center:[s.lng,s.lat],zoom:17,duration:350})}));
     const swap=j=>{stopEdit();[data.stops[i],data.stops[j]]=[data.stops[j],s];persist();render();recalc()};
     if(i<data.stops.length-1)row.append(button('Bajar',()=>swap(i+1)));
     if(i>0)row.append(button('Subir',()=>{stopEdit();[data.stops[i-1],data.stops[i]]=[s,data.stops[i-1]];persist();render();recalc()}));
@@ -253,12 +507,29 @@ async function plan(q){
   const num=(v,d)=>+String(v).replace(',','.')||d,c=data.cfg;
   const body={locations:q.map((x,i)=>({lat:x.lat,lon:x.lng,...(!i&&Number.isFinite(x.heading)?{heading:Math.round(x.heading)}:{}),type:i&&i<q.length-1?'break_through':'break'})),costing:'bus',costing_options:{bus:{height:num(c.alt,2.8),width:num(c.anc,2.1),length:num(c.lar,6.7)}}};
   const t=(await get(trim(c.vh)+'/route?json='+encodeURIComponent(JSON.stringify(body)))).trip;
-  const legs=t.legs.map(l=>({distance:l.summary.length*1000,duration:l.summary.time,steps:[{geometry:{coordinates:decode(l.shape)}}]}));
+  const legs=t.legs.map(l=>{
+    const shape=decode(l.shape);
+    const steps=(l.maneuvers||[]).map(m=>{
+      const a=Math.max(0,m.begin_shape_index||0),b=Math.min(shape.length-1,m.end_shape_index??a);
+      const coordinates=shape.slice(a,b+1);
+      const point=shape[a];
+      return{distance:(m.length||0)*1000,duration:m.time||0,name:m.instruction||'Continúa por la ruta',maneuver:{location:point},geometry:{coordinates:coordinates.length?coordinates:[point]}};
+    });
+    return{distance:l.summary.length*1000,duration:l.summary.time,steps:steps.length?steps:[{name:'Continúa por la ruta',maneuver:{location:shape[0]},geometry:{coordinates:shape}}]};
+  });
   const all=legs.flatMap(l=>l.steps[0].geometry.coordinates);
   const ends=[legs[0].steps[0].geometry.coordinates[0],...legs.map(l=>l.steps[0].geometry.coordinates.at(-1))];
-  return{waypoints:ends.map((e,i)=>({location:e,distance:map.distance([q[i].lat,q[i].lng],[e[1],e[0]])})),routes:[{distance:t.summary.length*1000,duration:t.summary.time,legs,geometry:{type:'LineString',coordinates:all}}]};
+  return{waypoints:ends.map((e,i)=>({location:e,distance:geoDistanceMeters([q[i].lat,q[i].lng],[e[1],e[0]])})),routes:[{distance:t.summary.length*1000,duration:t.summary.time,legs,geometry:{type:'LineString',coordinates:all}}]};
 }
 const fmt=(m,s)=>`${(m/1000).toFixed(1)} km, ${Math.round(s/60)} min`;
+function stepText(step){
+  if(step.name)return step.name;
+  const m=step.maneuver||{},type=m.type||'';
+  const mod=(m.modifier||'').replace(/-/g,' ');
+  const street=step.name||'';
+  const action=({turn:'Gira','new name':'Continúa',merge:'Incorpórate',fork:'Mantente','on ramp':'Toma la incorporación','off ramp':'Toma la salida',roundabout:'Entra a la glorieta',rotary:'Entra a la glorieta',depart:'Inicia',arrive:'Has llegado'})[type]||'Continúa';
+  return [action,mod,street].filter(Boolean).join(' ').trim();
+}
 
 data.times={tIda:'',tVuelta:'',wait:'1',...data.times};
 for(const k of ['tIda','tVuelta','wait']){$(k).value=data.times[k];$(k).onchange=()=>{data.times[k]=$(k).value;persist();recalc()}}
@@ -281,27 +552,30 @@ async function show(back,quiet,pos,live){
     if(mine!==asked)return;
     clearRoute();
     const COL=['#d7191c','#1f62d0','#e66f00','#7b2fbe','#00875a','#c2187a','#007c91','#8d4a1e','#222222','#8a7a00'];
-    const seg=r.legs.map((leg,i)=>{
-      const color=COL[(i+base)%COL.length],pts=leg.steps.flatMap(st=>st.geometry.coordinates.map(c=>[c[1],c[0]]));
-      const line=L.polyline(pts,{color,weight:6}).bindTooltip(el('span',`${q[i].name} → ${q[i+1].name}`),{sticky:true}).addTo(lines);
-      return{line,color};
-    });
+    const seg=r.legs.map((leg,i)=>({color:COL[(i+base)%COL.length],coordinates:leg.steps.flatMap(st=>st.geometry.coordinates)}));
+    const routeFeaturesBase=seg.map((part,i)=>routeLineFeature('leg-'+i,part.coordinates,part.color,6,1));
+    setNativeRouteFeatures(routeFeaturesBase);
     if(trip&&trip.back===back){
       const off=q.length-p.length;
       const stopLeft=k=>k<p.length;
       const next=()=>{
         let k=0;while(k<p.length&&trip.done.includes(p[k].id))k++;
-        cluster.remove();lines.clearLayers();$('end').textContent='Terminar';$('start').hidden=true;
-        for(let j=seg.length-1;j>=0;j--)if(j>=k+off-1&&stopLeft(k)){seg[j].line.setStyle({weight:j===k+off-1?9:4});seg[j].line.addTo(lines)}
-        if(k+off&&stopLeft(k))seg[k+off-1].line.bringToFront();
+        clearNativeRoute();$('end').textContent='Terminar';$('start').hidden=true;
+        const features=[];
+        for(let j=0;j<seg.length;j++)if(j>=k+off-1&&stopLeft(k)){
+          const active=j===k+off-1;
+          features.push(routeLineFeature('leg-'+j,seg[j].coordinates,active?'#9aa6a1':seg[j].color,active?5:4,active?.48:1));
+          if(active)features.push(routeLineFeature('active-'+j,seg[j].coordinates,seg[j].color,7,.98,'active'));
+        }
         p.slice(k).forEach((st,n)=>{
           const color=(seg[k+n+off-1]||seg[0]).color;
-          const tip=el('b',st.name);tip.style.color=color;
-          L.circleMarker([st.lat,st.lng],{radius:n?7:11,color:'#fff',weight:3,fillColor:color,fillOpacity:1}).bindTooltip(tip,{permanent:true,direction:'top'}).addTo(lines);
+          features.push({type:'Feature',properties:{kind:'stop',color,radius:n?7:11},geometry:{type:'Point',coordinates:[st.lng,st.lat]}});
         });
-        cur=p[k]&&k+off?{line:seg[k+off-1].line,stop:p[k]}:p[k]?{stop:p[k]}:null;follow();
-        if(p[k]&&!live){const l=k+off?seg[k+off-1].line.getBounds():L.latLngBounds([[p[k].lat,p[k].lng]]);map.fitBounds(l,{padding:[70,110],maxZoom:17})}
-        $('cloud').hidden=false;$('due').textContent=!p[k]?'Ruta completa':back?p[k].name:`Recoger a ${p[k].name}: ${p[k].hora||'sin hora'}`;
+        setNativeRouteFeatures(features);
+        cur=p[k]&&k+off?{coordinates:seg[k+off-1].coordinates,stop:p[k],color:seg[k+off-1].color,segmentIndex:k+off-1,progressIndex:0,progressT:0}:p[k]?{stop:p[k]}:null;
+        follow();
+        if(p[k]&&!live){const coords=k+off?seg[k+off-1].coordinates:[[p[k].lng,p[k].lat]];nativeMap.fitBounds(routeBounds(coords),{padding:{top:70,bottom:70,left:110,right:110},maxZoom:17})}
+        $('cloud').hidden=false;navStop=p[k]||null;navManeuvers=(seg[k+off-1]&&r.legs[k+off-1]?r.legs[k+off-1].steps||[]:[]).filter(st=>st.maneuver&&Array.isArray(st.maneuver.location));navManeuverIndex=0;$('due').textContent=!p[k]?'Ruta completa':back?`Bajar en ${p[k].name}`:`Recoger en ${p[k].name}`;$('navBadge').textContent=!p[k]?'RECORRIDO FINALIZADO':back?'PRÓXIMA BAJADA':'PRÓXIMA RECOGIDA';$('navDistance').textContent='--';$('navHint').textContent=p[k]?(p[k].hora?'Hora programada: '+p[k].hora:'Sigue la línea de ruta marcada'):'Has completado todas las paradas.';
         const x=p[k];$('acts').hidden=false;$('ok').disabled=!x;$('undo').disabled=!trip.done.length;
         $('ok').textContent=!x?'Ruta completa':back?(trip.done.length?`Ya bajó: ${x.name}`:`Salimos de ${x.name}`):(k===p.length-1?`Llegamos: ${x.name}`:`Ya subió: ${x.name}`);
         $('ok').onclick=()=>{if(!x)return;trip.done.push(x.id);saveTrip();next();say(p[k+1]?`Listo ${x.name}. Sigue: ${p[k+1].name}.`:'Ruta completa.')};
@@ -322,11 +596,11 @@ async function show(back,quiet,pos,live){
       cum+=w;
       if(i){const c=tb.rows[tb.rows.length-1].cells[0];c.style.background=seg[i-1].color;c.style.color='#fff'}
       const wp=j.waypoints&&j.waypoints[i];
-      if(wp&&wp.distance>25){moved.push(`${x.name} (${Math.round(wp.distance)} m)`);L.polyline([[x.lat,x.lng],[wp.location[1],wp.location[0]]],{color:'#f2b705',dashArray:'4 6'}).addTo(lines)}
+      if(wp&&wp.distance>25){moved.push(`${x.name} (${Math.round(wp.distance)} m)`);routeFeatures.push(routeLineFeature('offpath-'+i,[[x.lng,x.lat],wp.location],'#f2b705',3,1,'offpath'));setNativeRouteFeatures(routeFeatures)}
     });
     $('detail').append(tb);
     if(moved.length)$('summary').textContent+=` La ruta llega solo al camino más cercano en: ${moved.join(', ')}. El pin no cambió.`;
-    if(!(trip&&trip.back===back))map.fitBounds(L.latLngBounds(q.map(s=>[s.lat,s.lng])),{padding:[30,30]});
+    if(!(trip&&trip.back===back)){const coords=q.map(x=>[x.lng,x.lat]);nativeMap.fitBounds(routeBounds(coords),{padding:30})}
     const miss=data.stops.length-p.length;
     if(start!==null&&t)start=`Inicia la ruta aprox. a las ${hhmm(start)}.`;else start='Escribe en el menú la hora de llegada para saber cuándo iniciar.';
     say(trip&&trip.back===back?'Ruta en curso.':`${start} ${$('summary').textContent}`+(miss?` Quedaron fuera ${miss} paradas sin pin.`:''));
@@ -334,23 +608,47 @@ async function show(back,quiet,pos,live){
   }catch(e){if(mine===asked){if(!live)clearRoute();say((live?'No se pudo recalcular; se conserva la línea anterior: ':'No se pudo calcular la ruta: ')+e.message)}}
 }
 // Seguimiento GPS: recalcula si el vehículo se aparta del tramo actual
-let cur=null,watchId=null,away=0,lastFix=0,busy=false,lock=null;
+let cur=null,navStop=null,navManeuvers=[],navManeuverIndex=0,watchId=null,away=0,lastFix=0,busy=false,lock=null;
 const awake=()=>navigator.wakeLock?.request('screen').then(l=>lock=l).catch(()=>{});
 document.addEventListener('visibilitychange',()=>{if(watchId!==null&&!document.hidden)awake()});
-function unfollow(){if(watchId!==null)navigator.geolocation.clearWatch(watchId);watchId=null;cur=null;away=0;lock?.release();lock=null}
-function offRoute(ll,line){
-  const P=x=>L.CRS.EPSG3857.project(L.latLng(x)),a=line.getLatLngs(),m=P(ll);let d=Infinity;
-  for(let i=1;i<a.length;i++)d=Math.min(d,L.LineUtil.pointToSegmentDistance(m,P(a[i-1]),P(a[i])));
-  return d*Math.cos(ll[0]*Math.PI/180);
+function unfollow(){if(watchId!==null)navigator.geolocation.clearWatch(watchId);watchId=null;cur=null;navStop=null;navManeuvers=[];navManeuverIndex=0;away=0;$("cloud").hidden=true;setHeadingMode(false);lock?.release();lock=null}
+function offRoute(ll,coordinates){
+  const P=x=>{const lat=Math.max(-85.05112878,Math.min(85.05112878,+x[1]))*Math.PI/180;return{x:6378137*(+x[0])*Math.PI/180,y:6378137*Math.log(Math.tan(Math.PI/4+lat/2))}},a=coordinates,m=P([ll[1],ll[0]]);let d=Infinity;
+  for(let i=1;i<a.length;i++){const p=P(a[i-1]),q=P(a[i]),dx=q.x-p.x,dy=q.y-p.y,t=Math.max(0,Math.min(1,((m.x-p.x)*dx+(m.y-p.y)*dy)/(dx*dx+dy*dy||1)));d=Math.min(d,Math.hypot(m.x-(p.x+t*dx),m.y-(p.y+t*dy)));}
+  return d;
 }
 function follow(){
-  if(watchId!==null||!navigator.geolocation)return;awake();
+  if(watchId!==null||!navigator.geolocation)return;setHeadingMode(true);awake();
+  // Acquire a fresh GPS fix immediately and frame the vehicle before live tracking.
+  navigator.geolocation.getCurrentPosition(g=>{
+    const {latitude:lat,longitude:lng,accuracy:acc}=g.coords;
+    if(acc<=100){nativeMap.jumpTo({center:[lng,lat],zoom:Math.max(nativeMap.getZoom(),17)});lastHeadingFix=[lat,lng];}
+  },()=>{}, {enableHighAccuracy:true,timeout:12000,maximumAge:0});
   watchId=navigator.geolocation.watchPosition(async g=>{
     if(!trip)return unfollow();
-    const {latitude:lat,longitude:lng,accuracy:acc,heading}=g.coords,ll=[lat,lng];
-    meLayer.clearLayers();L.circle(ll,{radius:acc}).addTo(meLayer);L.circleMarker(ll,{radius:7,fillOpacity:1}).addTo(meLayer);
-    if(!cur||acc>40||map.distance(ll,[cur.stop.lat,cur.stop.lng])<60){away=0;return}
-    away=!cur.line||offRoute(ll,cur.line)>Math.max(60,acc*2)?away+1:0;
+    const {latitude:lat,longitude:lng,accuracy:acc,heading,speed}=g.coords,ll=[lat,lng];
+    updateGpsVisual(ll,acc);
+    updateHeadingGps(ll,heading,speed,acc);updateRouteProgress(ll,acc);
+    if(navStop&&acc<=60){
+      while(navManeuverIndex<navManeuvers.length-1){
+        const loc=navManeuvers[navManeuverIndex].maneuver.location;
+        if(geoDistanceMeters(ll,[loc[1],loc[0]])>35)break;
+        navManeuverIndex++;
+      }
+      const step=navManeuvers[navManeuverIndex],loc=step&&step.maneuver.location;
+      if(loc){
+        const meters=geoDistanceMeters(ll,[loc[1],loc[0]]);
+        $('navDistance').textContent=meters>=1000?(meters/1000).toFixed(1)+' km':Math.round(meters)+' m';
+        $('navDistanceLabel').textContent='hasta la maniobra';
+        $('navHint').textContent=stepText(step);
+      }else{
+        const meters=geoDistanceMeters(ll,[navStop.lat,navStop.lng]);
+        $('navDistance').textContent=meters>=1000?(meters/1000).toFixed(1)+' km':Math.round(meters)+' m';
+        $('navDistanceLabel').textContent='distancia directa a la parada';
+      }
+    }
+    if(!cur||acc>40||geoDistanceMeters(ll,[cur.stop.lat,cur.stop.lng])<60){away=0;return}
+    away=!cur.coordinates||offRoute(ll,cur.coordinates)>Math.max(60,acc*2)?away+1:0;
     if(away<2||busy||Date.now()-lastFix<20000)return;
     busy=true;away=0;lastFix=Date.now();$('fromMe').checked=true;
     await show(trip.back,true,{lat,lng,acc,heading},true);busy=false;
@@ -363,7 +661,7 @@ $('end').onclick=()=>{
   if($('end').textContent==='Terminar'&&!$('ok').disabled){$('end').textContent='¿Terminar?';return}
   trip=null;try{localStorage.removeItem(TKEY)}catch{}
   last=null;asked++;unfollow();clearRoute();$('fromMe').checked=false;$('pick').hidden=true;$('end').textContent='Terminar';$('ok').onclick=null;
-  render();const all=located();if(all.length)map.fitBounds(L.latLngBounds(all.map(x=>[x.lat,x.lng])),{padding:[60,60],maxZoom:16});
+  render();const all=located();if(all.length)nativeMap.fitBounds(all.map(x=>[x.lng,x.lat]).reduce((b,p)=>b.extend(p),new maplibregl.LngLatBounds()),{padding:60,maxZoom:16});
   say('Ruta terminada. Puedes iniciar otra.');
 };
 $('undo').onclick=()=>{trip.done.pop();saveTrip();show(trip.back,true)};
@@ -389,13 +687,13 @@ $('search').onclick=async()=>{
   const q=$('q').value.trim();if(!q)return;
   $('results').replaceChildren();
   const c=parse(...q.split(/\s*[,;]\s+|\s*;\s*|\s*,\s*(?=-)|\s+/));
-  if(c&&q.split(/[\s,;]+/).length===2){menu(false);map.setView(c,17);L.popup().setLatLng(c).setContent(el('b',c.join(', '))).openOn(map);return}
+  if(c&&q.split(/[\s,;]+/).length===2){menu(false);nativeMap.easeTo({center:[c[1],c[0]],zoom:17,duration:350});new maplibregl.Popup().setLngLat([c[1],c[0]]).setDOMContent(el('b',c.join(', '))).addTo(nativeMap);return}
   const own=data.stops.filter(x=>x.lat!==null&&x.name.toLowerCase().includes(q.toLowerCase()));
-  if(own.length){$('results').replaceChildren(...own.map(x=>button(x.name,()=>{menu(false);map.setView([x.lat,x.lng],17)})));return say('Paradas guardadas que coinciden.')}
+  if(own.length){$('results').replaceChildren(...own.map(x=>button(x.name,()=>{menu(false);nativeMap.easeTo({center:[x.lng,x.lat],zoom:17,duration:350})})));return say('Paradas guardadas que coinciden.')}
   if(!data.cfg.geo)return say('La búsqueda está desactivada. Actívala en «Configuración y respaldo».');
   try{
     const r=await geo(`/search?format=jsonv2&limit=5&countrycodes=mx&viewbox=-103.55,19.78,-103.38,19.63&q=${encodeURIComponent(q)}`);
-    $('results').replaceChildren(...r.map(x=>button(x.display_name,()=>{menu(false);map.setView([+x.lat,+x.lon],17);if(editing)setDraft([+x.lat,+x.lon])})));
+    $('results').replaceChildren(...r.map(x=>button(x.display_name,()=>{menu(false);nativeMap.easeTo({center:[+x.lon,+x.lat],zoom:17,duration:350});if(editing)setDraft([+x.lat,+x.lon])})));
     say(r.length?'Elige un resultado.':'Sin resultados. Coloca el pin a mano.');
   }catch(e){say('No se pudo buscar: '+e.message)}
 };
@@ -406,8 +704,8 @@ $('add').onclick=()=>{
 };
 $('save').onclick=()=>{
   if(!draft)return say('Primero toca el mapa para colocar el pin.');
-  const {lat,lng}=draft.getLatLng();
-  const near=data.stops.find(x=>x!==editing&&x.lat!==null&&map.distance([x.lat,x.lng],[lat,lng])<10);
+  const {lat,lng}=draft.getLngLat();
+  const near=data.stops.find(x=>x!==editing&&x.lat!==null&&geoDistanceMeters([x.lat,x.lng],[lat,lng])<10);
   if(near&&dupOk!==editing){dupOk=editing;return say(`Ya existe «${near.name}» a menos de 10 m. Toca Guardar otra vez para confirmar.`)}
   dupOk=null;Object.assign(editing,{lat:+lat.toFixed(6),lng:+lng.toFixed(6),ref:'',updated:new Date().toISOString()});
   const ok=persist();stopEdit();if(ok)say('Ubicación guardada.');recalc();
@@ -432,19 +730,139 @@ $('imp').onchange=async e=>{
   }catch{say('Ese archivo no es un respaldo válido.')}
   e.target.value='';
 };
-let dupOk=null,meLayer=L.layerGroup().addTo(map);
+let dupOk=null;
+let headingMode=false,lastHeading=null,lastGpsCenter=null,lastCameraAt=0,lastHeadingFix=null;
+// Unified Strada-style GPS animation: position and bearing share one frame clock.
+let navFrame=0,navLastFixAt=0,navHeadingLastFixAt=0,navFrameStart=0,navDuration=700;
+let navPosFrom=null,navPosTo=null,navBearingFrom=null,navBearingTo=null,navDisplayedBearing=null;
+let followCamera=true,lastGpsSpeed=0,gpsVisualPoint=null,gpsVisualAccuracy=0;
+function gpsCircleFeature(ll,accuracy){const coords=[],lat=ll[0]*Math.PI/180,meters=Math.max(1,accuracy),earth=6378137;for(let i=0;i<=48;i++){const a=i*Math.PI/24,dy=meters*Math.cos(a)/earth,dx=meters*Math.sin(a)/(earth*Math.cos(lat));coords.push([ll[1]+dx*180/Math.PI,ll[0]+dy*180/Math.PI]);}return{type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:[coords]}};}
+function ensureGpsLayers(){if(!nativeMap.isStyleLoaded())return false;if(!nativeMap.getSource('rutas-gps-accuracy'))nativeMap.addSource('rutas-gps-accuracy',{type:'geojson',data:{type:'FeatureCollection',features:[]}});if(!nativeMap.getLayer('rutas-gps-accuracy-fill'))nativeMap.addLayer({id:'rutas-gps-accuracy-fill',type:'fill',source:'rutas-gps-accuracy',paint:{'fill-color':'#1677ff','fill-opacity':.09}});if(!nativeMap.getLayer('rutas-gps-accuracy-line'))nativeMap.addLayer({id:'rutas-gps-accuracy-line',type:'line',source:'rutas-gps-accuracy',paint:{'line-color':'#1677ff','line-width':1,'line-opacity':.4}});if(!nativeMap.getSource('rutas-gps-position'))nativeMap.addSource('rutas-gps-position',{type:'geojson',data:{type:'FeatureCollection',features:[]}});if(!nativeMap.getLayer('rutas-gps-position'))nativeMap.addLayer({id:'rutas-gps-position',type:'symbol',source:'rutas-gps-position',layout:{'text-field':'▲','text-size':25,'text-allow-overlap':true,'text-ignore-placement':true,'text-rotation-alignment':'map','text-rotate':['get','bearing']},paint:{'text-color':'#1677ff','text-halo-color':'#fff','text-halo-width':2.5}});return true;}
+function updateGpsMap(ll,accuracy,bearing=0){gpsVisualPoint=ll;gpsVisualAccuracy=accuracy;if(!ensureGpsLayers())return;nativeMap.getSource('rutas-gps-accuracy').setData({type:'FeatureCollection',features:[gpsCircleFeature(ll,accuracy)]});nativeMap.getSource('rutas-gps-position').setData({type:'FeatureCollection',features:[{type:'Feature',properties:{bearing},geometry:{type:'Point',coordinates:[ll[1],ll[0]]}}]});}
+nativeMap.on('style.load',()=>{if(gpsVisualPoint)updateGpsMap(gpsVisualPoint,gpsVisualAccuracy,navDisplayedBearing||0)});
+function updateGpsVisual(ll,acc){
+  const now=performance.now(),wallNow=Date.now(),target={lat:+ll[0],lng:+ll[1]};
+  if(!navPosTo){navPosFrom=target;navPosTo=target;navFrameStart=now;navLastFixAt=wallNow;}
+  else{
+    const previous=navPosTo,elapsed=navLastFixAt?wallNow-navLastFixAt:0;
+    const snap=elapsed>5000||Math.abs(target.lat-previous.lat)>0.003||Math.abs(target.lng-previous.lng)>0.003;
+    navPosFrom=snap?target:previous;navPosTo=target;navFrameStart=now;
+    navDuration=snap?1:Math.max(300,Math.min(1500,elapsed||700));navLastFixAt=wallNow;
+  }
+  updateGpsMap([target.lat,target.lng],acc,navDisplayedBearing||0);
+  if(!navFrame)navFrame=requestAnimationFrame(animateNavigationFrame);
+}
+function geoDistanceMeters(a,b){const r=Math.PI/180,lat1=a[0]*r,lat2=b[0]*r,dlat=(b[0]-a[0])*r,dlng=(b[1]-a[1])*r,h=Math.sin(dlat/2)**2+Math.cos(lat1)*Math.cos(lat2)*Math.sin(dlng/2)**2;return 6371008.8*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h));}
+function bearingBetween(a,b){
+  const r=Math.PI/180,lat1=a[0]*r,lat2=b[0]*r,dl=(b[1]-a[1])*r;
+  const y=Math.sin(dl)*Math.cos(lat2),x=Math.cos(lat1)*Math.sin(lat2)-Math.sin(lat1)*Math.cos(lat2)*Math.cos(dl);
+  return (Math.atan2(y,x)/r+360)%360;
+}
+function smoothBearing(current,target,alpha){
+  if(current===null||!Number.isFinite(current))return target;
+  const delta=((target-current+540)%360)-180;
+  return (current+delta*alpha+360)%360;
+}
+function animateNavigationFrame(now){
+  navFrame=0;
+  if(!navPosFrom||!navPosTo)return;
+  const t=Math.max(0,Math.min(1,(now-navFrameStart)/navDuration));
+  const eased=t*t*(3-2*t);
+  const lat=navPosFrom.lat+(navPosTo.lat-navPosFrom.lat)*eased;
+  const lng=navPosFrom.lng+(navPosTo.lng-navPosFrom.lng)*eased;
+  updateGpsMap([lat,lng],gpsVisualAccuracy,navDisplayedBearing||0);
+  if(headingMode&&navBearingTo!==null&&nativeMap){
+    if(navBearingFrom===null)navBearingFrom=navDisplayedBearing===null?navBearingTo:navDisplayedBearing;
+    const d=((navBearingTo-navBearingFrom+540)%360)-180;
+    navDisplayedBearing=(navBearingFrom+d*eased+360)%360;
+    nativeMap.setBearing(-navDisplayedBearing);
+  }
+  if(t<1|| (headingMode&&navBearingTo!==null&&Math.abs(((navBearingTo-navDisplayedBearing+540)%360)-180)>.4)){
+    navFrame=requestAnimationFrame(animateNavigationFrame);
+  }else{
+    navPosFrom=navPosTo;navBearingFrom=navBearingTo;navDisplayedBearing=navBearingTo;updateGpsMap([navPosTo.lat,navPosTo.lng],gpsVisualAccuracy,navDisplayedBearing||0);
+  }
+}
+function setHeadingMode(on){
+  headingMode=!!on;
+  $('headingMode').setAttribute('aria-pressed',String(headingMode));
+  $('headingMode').title=headingMode?'Navegación activa · tocar para norte arriba':'Norte arriba · tocar para orientar según el recorrido';
+  $('headingMode').textContent=headingMode?'➤':'N';
+  if(!headingMode){
+    navBearingTo=null;navBearingFrom=null;navDisplayedBearing=null;lastHeading=null;lastHeadingFix=null;
+    nativeMap.easeTo({bearing:0,duration:350});
+  }else if(lastHeading!==null){
+    navBearingFrom=navDisplayedBearing===null?lastHeading:navDisplayedBearing;navBearingTo=lastHeading;
+    if(!navFrame)navFrame=requestAnimationFrame(animateNavigationFrame);
+  }
+}
+$('headingMode').onclick=()=>setHeadingMode(!headingMode);
+function updateHeadingGps(ll,heading,speed,acc){
+  if(!headingMode||acc>55)return;
+  const now=Date.now(),gpsValid=Number.isFinite(heading)&&heading>=0&&Number.isFinite(speed)&&speed>1.2;
+  let candidate=null;
+  if(gpsValid){candidate=heading;lastGpsSpeed=speed;}
+  else if(lastHeadingFix){const moved=geoDistanceMeters(lastHeadingFix,ll);if(moved>=8&&moved<=100)candidate=bearingBetween(lastHeadingFix,ll);}
+  if(acc<=30&&(!lastHeadingFix||geoDistanceMeters(lastHeadingFix,ll)>=8))lastHeadingFix=ll;
+  if(candidate!==null){
+    const current=navBearingTo===null?candidate:navBearingTo;
+    navBearingFrom=navDisplayedBearing===null?current:navDisplayedBearing;
+    navBearingTo=smoothBearing(current,candidate,gpsValid?.28:.16);
+    if(navPosTo)navPosFrom={lat:navPosTo.lat,lng:navPosTo.lng};
+    const headingInterval=navHeadingLastFixAt?now-navHeadingLastFixAt:700;navHeadingLastFixAt=now;
+    navFrameStart=performance.now();navDuration=Math.max(300,Math.min(1500,headingInterval));
+    lastHeading=navBearingTo;
+    if(!navFrame)navFrame=requestAnimationFrame(animateNavigationFrame);
+  }
+  if(followCamera&&acc<=45&&now-lastCameraAt>1100){
+    lastCameraAt=now;lastGpsCenter=ll;
+    if(nativeMap.getZoom()<17)nativeMap.setZoom(17);
+    const target=nativeMap.project([ll[1],ll[0]]);target.y+=Math.round(window.innerHeight*.12);const center=nativeMap.unproject(target);nativeMap.easeTo({center,duration:350});
+  }else lastGpsCenter=ll;
+}
+function updateRouteProgress(ll,acc){
+  if(!cur||!cur.coordinates||acc>40||cur.coordinates.length<2)return;
+  const pts=cur.coordinates;let bestIndex=cur.progressIndex||0,bestT=cur.progressT||0,bestDistance=Infinity;
+  const from=Math.max(0,bestIndex-1),to=Math.min(pts.length-1,bestIndex+45);
+  const p=nativeMap.project([ll[1],ll[0]]);
+  for(let i=from;i<to;i++){
+    const a=nativeMap.project(pts[i]),b=nativeMap.project(pts[i+1]);
+    const dx=b.x-a.x,dy=b.y-a.y,len2=dx*dx+dy*dy;
+    const t=len2?Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/len2)):0;
+    const d=Math.hypot(p.x-(a.x+t*dx),p.y-(a.y+t*dy));
+    if(d<bestDistance){bestDistance=d;bestIndex=i;bestT=t}
+  }
+  if(bestDistance>Math.max(42,acc*1.2)||bestIndex<(cur.progressIndex||0))return;
+  if(bestIndex===(cur.progressIndex||0)&&bestT<(cur.progressT||0)+.025)return;
+  cur.progressIndex=bestIndex;cur.progressT=bestT;
+  const a=pts[bestIndex],b=pts[bestIndex+1];
+  const projected=[a[0]+(b[0]-a[0])*bestT,a[1]+(b[1]-a[1])*bestT];
+  const remaining=[projected,...pts.slice(bestIndex+1)];
+  const activeId='active-'+(cur.segmentIndex||0);
+  const features=routeFeatures.filter(x=>x.properties.id!==activeId);
+  if(remaining.length>=2)features.push(routeLineFeature(activeId,remaining,cur.color||'#1677ff',7,.98,'active'));
+  setNativeRouteFeatures(features);
+}
 function parse(a,b){const n=v=>/^-?\d+([.,]\d+)?$/.test(v||'')?+v.replace(',','.'):NaN,x=n(a),y=n(b);return Math.abs(x)<=90&&Math.abs(y)<=180?[x,y]:null}
 function locate(){return new Promise((ok,no)=>{
   setTimeout(()=>no(new Error('sin respuesta del GPS')),20000);
   if(!navigator.geolocation)return no(new Error('este equipo no tiene GPS disponible'));
   say('Buscando señal GPS…');
   navigator.geolocation.getCurrentPosition(g=>{
-    const {latitude:lat,longitude:lng,accuracy:acc}=g.coords;meLayer.clearLayers();
-    L.circle([lat,lng],{radius:acc}).addTo(meLayer);L.circleMarker([lat,lng],{radius:7,fillOpacity:1}).addTo(meLayer);
+    const {latitude:lat,longitude:lng,accuracy:acc}=g.coords;navPosFrom=navPosTo=null;navFrame=0;updateGpsMap([lat,lng],acc,0);
     say(`GPS: precisión aproximada de ${Math.round(acc)} m.${acc>30?' Señal deficiente: sal a cielo abierto y actualiza.':''}`);ok({lat,lng,acc,heading:g.coords.heading});
   },e=>no(new Error(e.code===1?'permiso de ubicación denegado':'sin señal GPS')),{enableHighAccuracy:true,timeout:15000,maximumAge:0});
 })}
-$('here').onclick=()=>locate().then(m=>map.setView([m.lat,m.lng],17)).catch(e=>say('No se obtuvo la ubicación: '+e.message));
+$('here').onclick=()=>{
+  followCamera=true;
+  if(lastGpsCenter){
+    nativeMap.easeTo({center:[lastGpsCenter[1],lastGpsCenter[0]],zoom:Math.max(nativeMap.getZoom(),17),duration:350});
+    say('Seguimiento GPS activado.');
+    return;
+  }
+  locate().then(m=>{lastGpsCenter=[m.lat,m.lng];nativeMap.easeTo({center:[lastGpsCenter[1],lastGpsCenter[0]],zoom:17,duration:350})})
+    .catch(e=>say('No se obtuvo la ubicación: '+e.message));
+};
 $('coordBtn').onclick=()=>{$('manual').hidden=false};
 $('hide').onclick=()=>{$('manual').hidden=true};
 $('gps').onclick=()=>locate().then(m=>{$('lat').value=m.lat.toFixed(6);$('lng').value=m.lng.toFixed(6)}).catch(e=>say('No se obtuvo la ubicación: '+e.message));
@@ -452,11 +870,11 @@ $('place').onclick=()=>{
   const c=parse($('lat').value.trim(),$('lng').value.trim());
   if(!c)return say('Coordenadas no válidas. Ejemplo: 19.704700 y -103.461700.');
   if(!editing){if(!$('name').value.trim())return say('Escribe el nombre de la parada.');$('add').onclick();if(!editing)return}
-  menu(false);setDraft(c);map.setView(c,17);say('Revisa el pin y toca «Guardar ubicación».');
+  menu(false);setDraft(c);nativeMap.easeTo({center:[c[1],c[0]],zoom:17,duration:350});say('Revisa el pin y toca «Guardar ubicación».');
 };
-$('pins').onclick=()=>{const on=map.hasLayer(cluster);on?cluster.remove():cluster.addTo(map);$('pins').textContent=on?'Mostrar pines':'Ocultar pines'};
-$('fit').onclick=()=>{const p=located();if(!p.length)return say('No hay paradas con pin.');menu(false);map.fitBounds(L.latLngBounds(p.map(x=>[x.lat,x.lng])),{padding:[40,40],maxZoom:17})};
-L.DomEvent.disableScrollPropagation($('panel'));
+$('pins').onclick=()=>{setNativeStopsVisible(!nativeStopsVisible);$('pins').textContent=nativeStopsVisible?'Ocultar pines':'Mostrar pines'};
+$('fit').onclick=()=>{const p=located();if(!p.length)return say('No hay paradas con pin.');menu(false);nativeMap.fitBounds(p.map(x=>[x.lng,x.lat]).reduce((b,c)=>b.extend(c),new maplibregl.LngLatBounds()),{padding:40,maxZoom:17})};
+
 function refresh(){
   if(located().length<2){if(!trip){last=null;clearRoute()}else say('Marca al menos 2 puntos para recalcular.');return}
   show(trip?trip.back:!!last,true);
@@ -471,32 +889,72 @@ function refresh(){
 // Paquetes cartográficos: descarga explícita únicamente desde proveedores autorizados.
 function tileXY(lat,lon,z){const n=2**z,rad=lat*Math.PI/180;return{x:Math.floor((lon+180)/360*n),y:Math.floor((1-Math.asinh(Math.tan(rad))/Math.PI)/2*n)}}
 function tilesForBounds(bounds,z){const nw=tileXY(bounds.getNorth(),bounds.getWest(),z),se=tileXY(bounds.getSouth(),bounds.getEast(),z),out=[];for(let x=nw.x;x<=se.x;x++)for(let y=nw.y;y<=se.y;y++)out.push({x,y,z});return out}
-function mapPlan(){const min=Math.max(1,Math.min(18,+$('offlineMinZoom').value||12)),max=Math.max(min,Math.min(19,+$('offlineMaxZoom').value||15)),bounds=map.getBounds(),all=[];for(let z=min;z<=max;z++)all.push(...tilesForBounds(bounds,z));return{min,max,bounds,count:all.length,tiles:all}}
+function mapPlan(){const min=Math.max(1,Math.min(18,+$('offlineMinZoom').value||12)),max=Math.max(min,Math.min(19,+$('offlineMaxZoom').value||15)),bounds=nativeMap.getBounds(),all=[];for(let z=min;z<=max;z++)all.push(...tilesForBounds(bounds,z));return{min,max,bounds,count:all.length,tiles:all}}
 function mapEstimate(){const p=mapPlan();$('mapEstimate').textContent=`Zona visible · zoom ${p.min}–${p.max}: ${p.count} teselas estimadas. Almacenamiento aproximado: ${(p.count*25/1024).toFixed(1)} MB (estimación; depende del proveedor).` ;return p}
 $('estimateMap').onclick=mapEstimate;
+let mapDownloadState={running:false,cancel:false,completed:new Set()};
+async function loadDownloadedTiles(){
+  const cache=await caches.open(TILE_CACHE_PREFIX+tileProviderKey());
+  const keys=await cache.keys();return new Set(keys.map(r=>r.url));
+}
 $('downloadMap').onclick=async()=>{
   const provider=data.cfg.tiles.trim(),host=(()=>{try{return new URL(provider).hostname}catch{return''}})();
-  if(!navigator.onLine)return say('Conéctate a Internet para descargar un mapa.');
-  if(!provider.startsWith('https://')||!host)return say('El proveedor de teselas debe usar HTTPS.');
-  if(host==='tile.openstreetmap.org'||host.endsWith('.tile.openstreetmap.org'))return say('El servidor público estándar de OpenStreetMap no permite descargas masivas ni paquetes offline. Configura un proveedor que lo autorice.');
-  if(!confirm('Confirma que el proveedor de teselas autoriza expresamente la descarga y el almacenamiento offline de esta zona. ¿Continuar?'))return;
-  const p=mapEstimate();if(p.count>1800)return say(`La zona contiene ${p.count} teselas. Reduce el área o el rango de zoom (máximo 1,800 por descarga).`);
-  const cache=await caches.open(TILE_CACHE_PREFIX+tileProviderKey());let ok=0,fail=0;
-  $('downloadMap').disabled=true;
-  try{for(let i=0;i<p.tiles.length;i++){
-    const t=p.tiles[i],url=L.Util.template(provider,{s:'a',x:t.x,y:t.y,z:t.z});
-    try{const response=await fetch(url,{mode:'cors'});if(!response.ok||!response.type.includes('basic')&&!response.type.includes('cors'))throw new Error('respuesta no almacenable');await cache.put(url,response.clone());ok++}catch{fail++}
-    if(i%10===0)$('mapEstimate').textContent=`Descargando ${i+1}/${p.count} · ${ok} guardadas · ${fail} fallidas…`;
-  }}finally{$('downloadMap').disabled=false}
-  const pack={id:tileProviderKey()+'-'+Date.now(),provider,tiles:ok,failed:fail,bounds:{north:p.bounds.getNorth(),south:p.bounds.getSouth(),east:p.bounds.getEast(),west:p.bounds.getWest()},minZoom:p.min,maxZoom:p.max,createdAt:new Date().toISOString()};
+  if(!navigator.onLine)return say('Conéctate a Internet para descargar el mapa.');
+  if(!provider.startsWith('https://')||!host)return say('Configura un proveedor HTTPS válido.');
+  if(host==='tile.openstreetmap.org'||host.endsWith('.tile.openstreetmap.org'))return say('El servidor público de OpenStreetMap no permite esta descarga masiva. Configura un proveedor con permiso offline.');
+  if(!confirm('Confirma que tu proveedor autoriza descargar y almacenar estas teselas para uso sin conexión. ¿Continuar?'))return;
+  const p=mapEstimate();if(p.count>5000)return say('La zona supera 5,000 teselas. Reduce el área o el zoom.');
+  const cache=await caches.open(TILE_CACHE_PREFIX+tileProviderKey());
+  const existing=await loadDownloadedTiles();let ok=0,fail=0,skip=0;
+  mapDownloadState={running:true,cancel:false,completed:existing};
+  $('downloadMap').disabled=true;$('pauseMap').hidden=false;$('cancelMap').hidden=false;
+  try{
+    for(let i=0;i<p.tiles.length;i++){
+      if(mapDownloadState.cancel)break;
+      while(mapDownloadState.paused&&!mapDownloadState.cancel)await new Promise(r=>setTimeout(r,250));
+      if(mapDownloadState.cancel)break;
+      const t=p.tiles[i],url=provider.replace('{s}','a').replace('{x}',t.x).replace('{y}',t.y).replace('{z}',t.z);
+      if(existing.has(url)){skip++;continue}
+      try{
+        const response=await fetch(url,{mode:'cors'});
+        if(!response.ok||!(response.type==='basic'||response.type==='cors'))throw new Error('Respuesta no almacenable');
+        await cache.put(url,response.clone());ok++;existing.add(url);
+      }catch{fail++}
+      if(i%4===0||i===p.tiles.length-1){
+        const done=skip+ok+fail,percent=Math.round(done/p.count*100);
+        $('mapEstimate').textContent=`Descargando mapa: ${percent}% · ${done}/${p.count} · nuevas ${ok} · ya guardadas ${skip} · fallidas ${fail}`;
+      }
+      if(i%12===0)await new Promise(r=>setTimeout(r,0));
+    }
+  }finally{
+    mapDownloadState.running=false;$('downloadMap').disabled=false;$('pauseMap').hidden=true;$('cancelMap').hidden=true;
+  }
+  const pack={id:tileProviderKey()+'-'+Date.now(),provider,tiles:ok+skip,failed:fail,bounds:{north:p.bounds.getNorth(),south:p.bounds.getSouth(),east:p.bounds.getEast(),west:p.bounds.getWest()},minZoom:p.min,maxZoom:p.max,createdAt:new Date().toISOString(),cancelled:mapDownloadState.cancel};
   if(db)try{const tx=db.transaction('mapPacks','readwrite');tx.objectStore('mapPacks').put(pack)}catch{}
-  $('mapEstimate').textContent=`Descarga finalizada: ${ok} teselas guardadas, ${fail} fallidas. ${fail?'La cobertura puede ser parcial.':'Zona disponible en caché.'}`;listMapPacks();
+  $('mapEstimate').textContent=mapDownloadState.cancel?`Descarga detenida. ${ok+skip} teselas disponibles; puedes reanudar sin repetir las ya guardadas.`:`Descarga terminada: ${ok+skip} teselas disponibles, ${fail} fallidas.`;
+  listMapPacks();updateStorageUsage();
 };
-async function listMapPacks(){const out=$('mapPacks');out.textContent='';if(!db){out.textContent='La lista de paquetes se habilitará cuando IndexedDB esté listo.';return}try{const tx=db.transaction('mapPacks'),req=tx.objectStore('mapPacks').getAll();req.onsuccess=()=>{const packs=req.result||[];out.textContent=packs.length?packs.map(p=>`${p.createdAt.slice(0,10)} · zoom ${p.minZoom}–${p.maxZoom} · ${p.tiles} teselas (${p.failed} fallidas)`).join('\n'):'No hay zonas registradas.';out.style.whiteSpace='pre-line'}}catch{out.textContent='No se pudo consultar el almacenamiento.'}}
+$('pauseMap').onclick=()=>{mapDownloadState.paused=!mapDownloadState.paused;$('pauseMap').textContent=mapDownloadState.paused?'Reanudar':'Pausar'};
+$('cancelMap').onclick=()=>{mapDownloadState.cancel=true;mapDownloadState.paused=false};
+async function listMapPacks(){
+  const out=$('mapPacks');out.textContent='';
+  if(!db){out.textContent='La lista se habilitará cuando IndexedDB esté listo.';return}
+  try{const tx=db.transaction('mapPacks'),req=tx.objectStore('mapPacks').getAll();req.onsuccess=()=>{
+    const packs=req.result||[];out.textContent=packs.length?packs.map(p=>`${p.createdAt.slice(0,10)} · zoom ${p.minZoom}–${p.maxZoom} · ${p.tiles} teselas · ${p.failed} fallidas${p.cancelled?' · incompleto':''}`).join('\\n'):'No hay zonas registradas.';out.style.whiteSpace='pre-line';
+  }}catch{out.textContent='No se pudo consultar el almacenamiento.'}
+}
 $('listMaps').onclick=listMapPacks;
-async function updateStorageUsage(){const out=$('storageUsage');if(!navigator.storage?.estimate){out.textContent='El navegador no ofrece estimación de almacenamiento.';return}try{const e=await navigator.storage.estimate();const used=(e.usage||0)/1048576,total=(e.quota||0)/1048576;out.textContent=`Almacenamiento del sitio: ${used.toFixed(1)} MB usados de ${total.toFixed(0)} MB disponibles (estimación del navegador).`}catch{out.textContent='No se pudo consultar el almacenamiento.'}}
+async function updateStorageUsage(){
+  const out=$('storageUsage');if(!navigator.storage?.estimate){out.textContent='El navegador no ofrece estimación de almacenamiento.';return}
+  try{const e=await navigator.storage.estimate();out.textContent=`Almacenamiento del sitio: ${((e.usage||0)/1048576).toFixed(1)} MB usados de ${((e.quota||0)/1048576).toFixed(0)} MB disponibles (estimación).`}catch{out.textContent='No se pudo consultar el almacenamiento.'}
+}
 updateStorageUsage();
-$('deleteMaps').onclick=async()=>{if(!confirm('¿Eliminar todos los mapas descargados? No se eliminarán tus paradas ni configuraciones.'))return;const keys=await caches.keys();for(const k of keys)if(k.startsWith(TILE_CACHE_PREFIX))await caches.delete(k);if(db){const tx=db.transaction('mapPacks','readwrite');tx.objectStore('mapPacks').clear()}$('mapPacks').textContent='Mapas offline eliminados.'};
+$('deleteMaps').onclick=async()=>{
+  if(!confirm('¿Eliminar todos los mapas descargados? Tus paradas y rutas no se eliminarán.'))return;
+  const keys=await caches.keys();for(const k of keys)if(k.startsWith(TILE_CACHE_PREFIX))await caches.delete(k);
+  if(db){const tx=db.transaction('mapPacks','readwrite');tx.objectStore('mapPacks').clear()}
+  $('mapPacks').textContent='Mapas offline eliminados.';updateStorageUsage();
+};
 // Registro PWA con rutas relativas al subdirectorio /Rutas/.
 if('serviceWorker' in navigator&&location.protocol==='https:')window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{scope:'./'}).then(()=>say('Rutas EMZ lista. Los recursos se preparan para uso sin conexión.')).catch(e=>say('No se pudo registrar el modo offline: '+e.message)));
 initStorage();
