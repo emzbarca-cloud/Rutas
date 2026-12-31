@@ -433,6 +433,7 @@ function ensureRouteLayers(){
  if(!nativeMap.getLayer('rutas-route-active'))nativeMap.addLayer({id:'rutas-route-active',type:'line',source:routeSourceId,filter:['==',['get','kind'],'active'],layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get','color'],'line-width':['get','width'],'line-opacity':['get','opacity']}});
  if(!nativeMap.getLayer('rutas-route-offpath'))nativeMap.addLayer({id:'rutas-route-offpath',type:'line',source:routeSourceId,filter:['==',['get','kind'],'offpath'],paint:{'line-color':'#f2b705','line-width':3,'line-dasharray':[2,2]}});
  if(!nativeMap.getLayer('rutas-route-stops'))nativeMap.addLayer({id:'rutas-route-stops',type:'circle',source:routeSourceId,filter:['==',['get','kind'],'stop'],paint:{'circle-radius':['get','radius'],'circle-color':['get','color'],'circle-stroke-color':'#fff','circle-stroke-width':3}});
+ nativeMap.getSource(routeSourceId).setData({type:'FeatureCollection',features:routeFeatures});
  return true;
 }
 let routeFeatures=[];
@@ -603,7 +604,7 @@ async function show(back,quiet,pos,live){
           features.push({type:'Feature',properties:{kind:'stop',color,radius:n?7:11},geometry:{type:'Point',coordinates:[st.lng,st.lat]}});
         });
         setNativeRouteFeatures(features);
-        cur=p[k]&&k+off?{coordinates:seg[k+off-1].coordinates,stop:p[k],progressIndex:0}:p[k]?{stop:p[k]}:null;
+        cur=p[k]&&k+off?{coordinates:seg[k+off-1].coordinates,stop:p[k],color:seg[k+off-1].color,segmentIndex:k+off-1,progressIndex:0,progressT:0}:p[k]?{stop:p[k]}:null;
         follow();
         if(p[k]&&!live){const coords=k+off?seg[k+off-1].coordinates:[[p[k].lng,p[k].lat]];nativeMap.fitBounds(routeBounds(coords),{padding:{top:70,bottom:70,left:110,right:110},maxZoom:17})}
         $('cloud').hidden=false;navStop=p[k]||null;navManeuvers=(seg[k+off-1]&&r.legs[k+off-1]?r.legs[k+off-1].steps||[]:[]).filter(st=>st.maneuver&&Array.isArray(st.maneuver.location));navManeuverIndex=0;$('due').textContent=!p[k]?'Ruta completa':back?`Bajar en ${p[k].name}`:`Recoger en ${p[k].name}`;$('navBadge').textContent=!p[k]?'RECORRIDO FINALIZADO':back?'PRÓXIMA BAJADA':'PRÓXIMA RECOGIDA';$('navDistance').textContent='--';$('navHint').textContent=p[k]?(p[k].hora?'Hora programada: '+p[k].hora:'Sigue la línea de ruta marcada'):'Has completado todas las paradas.';
@@ -627,7 +628,7 @@ async function show(back,quiet,pos,live){
       cum+=w;
       if(i){const c=tb.rows[tb.rows.length-1].cells[0];c.style.background=seg[i-1].color;c.style.color='#fff'}
       const wp=j.waypoints&&j.waypoints[i];
-      if(wp&&wp.distance>25){moved.push(`${x.name} (${Math.round(wp.distance)} m)`);routeFeaturesBase.push(routeLineFeature('offpath-'+i,[[x.lng,x.lat],wp.location],'#f2b705',3,1,'offpath'));setNativeRouteFeatures(routeFeaturesBase)}
+      if(wp&&wp.distance>25){moved.push(`${x.name} (${Math.round(wp.distance)} m)`);routeFeatures.push(routeLineFeature('offpath-'+i,[[x.lng,x.lat],wp.location],'#f2b705',3,1,'offpath'));setNativeRouteFeatures(routeFeatures)}
     });
     $('detail').append(tb);
     if(moved.length)$('summary').textContent+=` La ruta llega solo al camino más cercano en: ${moved.join(', ')}. El pin no cambió.`;
@@ -854,24 +855,27 @@ function updateHeadingGps(ll,heading,speed,acc){
   }else lastGpsCenter=ll;
 }
 function updateRouteProgress(ll,acc){
-  if(!cur||!cur.fullPts||!cur.activeLine||acc>40||cur.fullPts.length<2)return;
-  const pts=cur.fullPts;let bestIndex=cur.progressIndex||0,bestT=0,bestDistance=Infinity;
+  if(!cur||!cur.coordinates||acc>40||cur.coordinates.length<2)return;
+  const pts=cur.coordinates;let bestIndex=cur.progressIndex||0,bestT=cur.progressT||0,bestDistance=Infinity;
   const from=Math.max(0,bestIndex-1),to=Math.min(pts.length-1,bestIndex+45);
   const p=nativeMap.project([ll[1],ll[0]]);
   for(let i=from;i<to;i++){
-    const a=nativeMap.project([pts[i].lng,pts[i].lat]),b=nativeMap.project([pts[i+1].lng,pts[i+1].lat]);
+    const a=nativeMap.project(pts[i]),b=nativeMap.project(pts[i+1]);
     const dx=b.x-a.x,dy=b.y-a.y,len2=dx*dx+dy*dy;
     const t=len2?Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/len2)):0;
     const d=Math.hypot(p.x-(a.x+t*dx),p.y-(a.y+t*dy));
     if(d<bestDistance){bestDistance=d;bestIndex=i;bestT=t}
   }
-  if(bestDistance>Math.max(42,acc*1.2)||bestIndex<cur.progressIndex)return;
-  if(bestIndex===cur.progressIndex&&bestT<(cur.progressT||0)+.025)return;
+  if(bestDistance>Math.max(42,acc*1.2)||bestIndex<(cur.progressIndex||0))return;
+  if(bestIndex===(cur.progressIndex||0)&&bestT<(cur.progressT||0)+.025)return;
   cur.progressIndex=bestIndex;cur.progressT=bestT;
   const a=pts[bestIndex],b=pts[bestIndex+1];
-  const projected={lat:a.lat+(b.lat-a.lat)*bestT,lng:a.lng+(b.lng-a.lng)*bestT};
+  const projected=[a[0]+(b[0]-a[0])*bestT,a[1]+(b[1]-a[1])*bestT];
   const remaining=[projected,...pts.slice(bestIndex+1)];
-  if(remaining.length>=2)cur.activeLine.setLatLngs(remaining);
+  const activeId='active-'+(cur.segmentIndex||0);
+  const features=routeFeatures.filter(x=>x.properties.id!==activeId);
+  if(remaining.length>=2)features.push(routeLineFeature(activeId,remaining,cur.color||'#1677ff',7,.98,'active'));
+  setNativeRouteFeatures(features);
 }
 function parse(a,b){const n=v=>/^-?\d+([.,]\d+)?$/.test(v||'')?+v.replace(',','.'):NaN,x=n(a),y=n(b);return Math.abs(x)<=90&&Math.abs(y)<=180?[x,y]:null}
 function locate(){return new Promise((ok,no)=>{
