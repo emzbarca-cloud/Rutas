@@ -40,11 +40,13 @@ pre{white-space:pre;overflow:auto;font-size:13px}
 #here{position:fixed;z-index:1000;right:8px;bottom:90px;width:48px;font-size:22px}#headingMode{position:fixed;z-index:1000;right:8px;bottom:146px;width:48px;min-height:48px;font-size:20px;border-radius:50%;box-shadow:0 2px 8px #0005}#headingMode[aria-pressed=true]{background:var(--go);color:white;border-color:var(--go)}
 table{border-collapse:collapse;font-size:13px;white-space:nowrap}td,th{border:1px solid var(--line);padding:4px}
 .wrap{overflow:auto}li input,li select{width:100%;margin-bottom:4px}#manual[hidden]{display:none}
-#go{position:fixed;z-index:1000;left:10px;right:66px;bottom:calc(26px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;max-width:420px}
-#go button{border-radius:999px;box-shadow:0 3px 10px #0005;font-weight:600}#start,#ok{min-height:54px}#start{align-self:flex-start;padding:0 26px}
-#acts{display:flex;flex-wrap:wrap;gap:6px;margin:0}#ok{flex:1 0 100%}#undo,#end{flex:1;min-height:40px;font-size:14px}
+#go{position:fixed;z-index:1000;left:10px;right:66px;bottom:calc(12px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:5px;max-width:420px;pointer-events:none}
+#go button{pointer-events:auto;border-radius:999px;box-shadow:0 2px 7px #0004;font-weight:600}#start,#ok{min-height:46px}#start{align-self:flex-start;padding:0 20px}
+#acts{display:flex;flex-wrap:wrap;gap:5px;margin:0}#ok{flex:1 0 100%}#undo,#end{flex:1;min-height:36px;font-size:13px}
 #pick{margin:0}#pick button{flex:1}#editBar:not([hidden])~#go{display:none}
-#cloud{align-self:flex-start;width:min(100%,390px);background:#fff;color:#17231f;border-radius:18px;padding:12px 16px;box-shadow:0 4px 18px #0005;text-align:left;border:1px solid #dbe5df}#cloud .navTop{display:flex;align-items:center;justify-content:space-between;gap:8px}#navBadge{font-size:10px;font-weight:800;letter-spacing:.09em;color:#087653}#clock{font-size:13px!important;font-weight:700;color:#53645d}#due{display:block;font-size:19px;font-weight:800;line-height:1.2;margin:5px 0 9px}#cloud .navMetric{display:flex;align-items:baseline;gap:7px;border-top:1px solid #e4ebe7;padding-top:7px}#navDistance{font-size:27px;font-weight:850;letter-spacing:-.04em;color:#087653}#navDistanceLabel{font-size:12px;color:#53645d}#navHint{display:block;color:#63736c;font-size:11px;margin-top:3px}
+#cloud{align-self:flex-start;width:min(100%,270px);background:rgba(255,255,255,.96);color:#17231f;border-radius:13px;padding:8px 11px;box-shadow:0 2px 10px #0004;text-align:left;border:1px solid #dbe5df;backdrop-filter:blur(8px)}
+#cloud .navTop{display:flex;align-items:center;justify-content:space-between;gap:6px}#navBadge{font-size:9px;font-weight:800;letter-spacing:.07em;color:#087653}#clock{font-size:11px!important;font-weight:700;color:#53645d}#due{display:block;font-size:14px;font-weight:750;line-height:1.15;margin:3px 0 5px}#cloud .navMetric{display:flex;align-items:baseline;gap:6px;border-top:1px solid #e4ebe7;padding-top:4px}#navDistance{font-size:21px;font-weight:850;letter-spacing:-.04em;color:#087653}#navDistanceLabel{font-size:10px;color:#53645d}#navHint{display:block;color:#63736c;font-size:10px;margin-top:2px}
+@media(max-width:600px){#cloud{position:fixed;top:calc(58px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(270px,calc(100vw - 96px));max-width:270px}#go{left:8px;right:62px;bottom:calc(8px + env(safe-area-inset-bottom))}#top #msg{max-width:calc(100vw - 112px);font-size:12px;padding:6px}#top{right:6px;left:52px;gap:4px}#headingMode{bottom:132px}#here{bottom:78px}}
 #offlineStatus{position:fixed;z-index:1200;right:8px;top:calc(54px + env(safe-area-inset-top));padding:5px 9px;border-radius:18px;background:var(--bg);box-shadow:0 1px 6px #0005;font-size:12px}
 #offlineStatus[data-state="offline"]{border:1px solid #b23a6b}
 #offlineStatus[data-state="online"]{border:1px solid #0b6e4f}
@@ -418,6 +420,11 @@ function offRoute(ll,line){
 }
 function follow(){
   if(watchId!==null||!navigator.geolocation)return;setHeadingMode(true);awake();
+  // Acquire a fresh GPS fix immediately and frame the vehicle before live tracking.
+  navigator.geolocation.getCurrentPosition(g=>{
+    const {latitude:lat,longitude:lng,accuracy:acc}=g.coords;
+    if(acc<=100){map.setView([lat,lng],Math.max(map.getZoom(),17),{animate:false});lastHeadingFix=[lat,lng];}
+  },()=>{}, {enableHighAccuracy:true,timeout:12000,maximumAge:0});
   watchId=navigator.geolocation.watchPosition(async g=>{
     if(!trip)return unfollow();
     const {latitude:lat,longitude:lng,accuracy:acc,heading,speed}=g.coords,ll=[lat,lng];
@@ -560,10 +567,12 @@ function updateHeadingGps(ll,heading,speed,acc){
   if(!headingMode||acc>80)return;
   const now=Date.now();
   // Keep the vehicle in the lower half of the screen, like a navigation camera.
-  if(acc<=50&&now-lastCameraAt>850){
+  if(acc<=50&&now-lastCameraAt>1400){
     lastCameraAt=now;lastGpsCenter=ll;
-    map.setView(ll,Math.max(map.getZoom(),17),{animate:false});
-    map.panBy([0,Math.round(-window.innerHeight*.16)],{animate:false});
+    if(map.getZoom()<17)map.setZoom(17,{animate:false});
+    // Smoothly keep the GPS marker slightly below center, without snapping the map.
+    const target=map.project(L.latLng(ll)).add([0,Math.round(window.innerHeight*.12)]);
+    map.panTo(map.unproject(target),{animate:true,duration:.45,easeLinearity:.25,noMoveStart:true});
   }
   // GPS course is best when available. Otherwise derive direction from actual
   // displacement between fixes; this is more reliable than aiming directly at the stop.
@@ -574,11 +583,11 @@ function updateHeadingGps(ll,heading,speed,acc){
   if(lastHeading===null)lastHeading=candidate;
   else{
     let delta=((candidate-lastHeading+540)%360)-180;
-    const alpha=gpsValid?.28:.35;
+    const alpha=gpsValid?.16:.20;
     lastHeading=(lastHeading+delta*alpha+360)%360;
   }
-  if(typeof map.setBearing==='function'&&now-lastBearingAt>250){
-    lastBearingAt=now;map.setBearing(-lastHeading,{animate:false});
+  if(typeof map.setBearing==='function'&&now-lastBearingAt>420){
+    lastBearingAt=now;map.setBearing(-lastHeading,{animate:true,duration:.38});
   }
 }
 function parse(a,b){const n=v=>/^-?\d+([.,]\d+)?$/.test(v||'')?+v.replace(',','.'):NaN,x=n(a),y=n(b);return Math.abs(x)<=90&&Math.abs(y)<=180?[x,y]:null}
