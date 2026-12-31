@@ -15,10 +15,23 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
 })()));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{for(const k of await caches.keys())if(k.startsWith('rutas-emz-shell-')&&k!==CACHE)await caches.delete(k);await self.clients.claim()})()));
 self.addEventListener('fetch',event=>{
- const req=event.request;if(req.method!=='GET')return;const url=new URL(req.url);const base=new URL(self.registration.scope);
+ const req=event.request;if(req.method!=='GET')return;const url=new URL(req.url);
  const isCdn=CDN.includes(url.href);
  const isMapAsset=url.hostname==='protomaps.github.io'&&url.pathname.startsWith('/basemaps-assets/');
  const isOpenFreeMap=url.hostname==='tiles.openfreemap.org'||url.hostname==='assets.openfreemap.com';
  if(url.origin!==self.location.origin&&!isCdn&&!isMapAsset&&!isOpenFreeMap)return;
- event.respondWith((async()=>{const cache=await caches.open(isOpenFreeMap?MAP_CACHE:CACHE);const hit=await cache.match(req);if(hit)return hit;try{const response=await fetch(req);if(response.ok&&(url.origin===self.location.origin||isCdn||isMapAsset||isOpenFreeMap))cache.put(req,response.clone());return response}catch{if(req.mode==='navigate')return (await cache.match('./index.html'))||Response.error();return Response.error()}})());
+ event.respondWith((async()=>{
+  const cache=await caches.open(isOpenFreeMap?MAP_CACHE:CACHE);
+  const hit=await cache.match(req);if(hit)return hit;
+  try{
+   const response=await fetch(req);
+   if(response.ok&&(url.origin===self.location.origin||isCdn||isMapAsset||isOpenFreeMap)){
+    try{await cache.put(req,response.clone())}catch{/* Storage quota must not break online map loading. */}
+   }
+   return response;
+  }catch{
+   if(req.mode==='navigate')return (await cache.match('./index.html'))||Response.error();
+   return Response.error();
+  }
+ })());
 });
