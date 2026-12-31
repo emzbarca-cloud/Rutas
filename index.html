@@ -196,6 +196,29 @@ body:has(#cloud:not([hidden])) #offlineStatus{display:none}
 }
 
 </style>
+<style>
+
+/* RUTAS EMZ ZOOM CONTROL CLEARANCE v1 */
+@media(max-width:600px){
+  /* Keep Leaflet's +/- control below the fixed status/menu header. */
+  #map .leaflet-top.leaflet-left{
+    top:78px;
+    left:8px;
+    z-index:1000;
+  }
+  #map .leaflet-control-zoom{
+    margin:0;
+    box-shadow:0 2px 8px #0004;
+  }
+  #map .leaflet-control-zoom a{
+    width:38px;
+    height:38px;
+    line-height:38px;
+    font-size:21px;
+  }
+}
+
+</style>
 </head>
 <body>
 <div id="map"></div>
