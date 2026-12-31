@@ -425,7 +425,21 @@ $('removeVectorMap').onclick=async()=>{
   catch(e){say('No se pudo eliminar el mapa: '+e.message)}
 };
 const cluster=L.markerClusterGroup({disableClusteringAtZoom:16,maxClusterRadius:40}).addTo(map); // Compatibilidad temporal con la navegación en curso.
-const lines=L.layerGroup().addTo(map);
+const routeSourceId='rutas-route';
+function ensureRouteLayers(){
+ if(!nativeMap.isStyleLoaded())return false;
+ if(!nativeMap.getSource(routeSourceId))nativeMap.addSource(routeSourceId,{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+ if(!nativeMap.getLayer('rutas-route-line'))nativeMap.addLayer({id:'rutas-route-line',type:'line',source:routeSourceId,filter:['==',['get','kind'],'route'],layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get','color'],'line-width':['get','width'],'line-opacity':['get','opacity']}});
+ if(!nativeMap.getLayer('rutas-route-active'))nativeMap.addLayer({id:'rutas-route-active',type:'line',source:routeSourceId,filter:['==',['get','kind'],'active'],layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get','color'],'line-width':['get','width'],'line-opacity':['get','opacity']}});
+ if(!nativeMap.getLayer('rutas-route-offpath'))nativeMap.addLayer({id:'rutas-route-offpath',type:'line',source:routeSourceId,filter:['==',['get','kind'],'offpath'],paint:{'line-color':'#f2b705','line-width':3,'line-dasharray':[2,2]}});
+ if(!nativeMap.getLayer('rutas-route-stops'))nativeMap.addLayer({id:'rutas-route-stops',type:'circle',source:routeSourceId,filter:['==',['get','kind'],'stop'],paint:{'circle-radius':['get','radius'],'circle-color':['get','color'],'circle-stroke-color':'#fff','circle-stroke-width':3}});
+ return true;
+}
+let routeFeatures=[];
+function setNativeRouteFeatures(features){routeFeatures=features;if(ensureRouteLayers())nativeMap.getSource(routeSourceId).setData({type:'FeatureCollection',features});}
+function clearNativeRoute(){routeFeatures=[];if(ensureRouteLayers())nativeMap.getSource(routeSourceId).setData({type:'FeatureCollection',features:[]});}
+function routeLineFeature(id,coordinates,color,width,opacity,kind='route'){return{type:'Feature',properties:{id,kind,color,width,opacity},geometry:{type:'LineString',coordinates}};}
+function routeBounds(coordinates){const b=coordinates.reduce((a,c)=>({west:Math.min(a.west,c[0]),south:Math.min(a.south,c[1]),east:Math.max(a.east,c[0]),north:Math.max(a.north,c[1])}),{west:Infinity,south:Infinity,east:-Infinity,north:-Infinity});return[[b.west,b.south],[b.east,b.north]];}
 // Marcadores de paradas dibujados por MapLibre; Leaflet conserva por ahora edición/rutas heredadas.
 let nativeStopMarkers=[];
 let nativeStopsVisible=true;
@@ -450,7 +464,7 @@ const CATS={Otro:'#0b6e4f',Huerta:'#3f7d20',Parcela:'#8a6d1d',Domicilio:'#1d5fa8
 const icon=(n,edit,cat)=>L.divIcon({className:'',html:`<div class="pin${edit?' edit':''}" style="width:32px;height:32px;${edit?'':'background:'+(CATS[cat]||CATS.Otro)}">${n}</div>`,iconSize:[32,32],iconAnchor:[16,16]});
 let editing=null,draft=null;
 
-function clearRoute(){lines.clearLayers();$('summary').textContent='';$('detail').replaceChildren();$('acts').hidden=true;$('cloud').hidden=true;$('start').hidden=false;$('table').textContent=''}
+function clearRoute(){clearNativeRoute();$('summary').textContent='';$('detail').replaceChildren();$('acts').hidden=true;$('cloud').hidden=true;$('start').hidden=false;$('table').textContent=''}
 function menu(open){$('panel').hidden=!open;$('menu').setAttribute('aria-expanded',open)}
 $('menu').onclick=()=>menu($('panel').hidden);
 function stopEdit(){if(draft)draft.remove();draft=editing=null;$('editBar').hidden=true;render()}
@@ -569,32 +583,29 @@ async function show(back,quiet,pos,live){
     if(mine!==asked)return;
     clearRoute();
     const COL=['#d7191c','#1f62d0','#e66f00','#7b2fbe','#00875a','#c2187a','#007c91','#8d4a1e','#222222','#8a7a00'];
-    const seg=r.legs.map((leg,i)=>{
-      const color=COL[(i+base)%COL.length],pts=leg.steps.flatMap(st=>st.geometry.coordinates.map(c=>[c[1],c[0]]));
-      const line=L.polyline(pts,{color,weight:6}).bindTooltip(el('span',`${q[i].name} → ${q[i+1].name}`),{sticky:true}).addTo(lines);
-      return{line,color};
-    });
+    const seg=r.legs.map((leg,i)=>({color:COL[(i+base)%COL.length],coordinates:leg.steps.flatMap(st=>st.geometry.coordinates)}));
+    const routeFeaturesBase=seg.map((part,i)=>routeLineFeature('leg-'+i,part.coordinates,part.color,6,1));
+    setNativeRouteFeatures(routeFeaturesBase);
     if(trip&&trip.back===back){
       const off=q.length-p.length;
       const stopLeft=k=>k<p.length;
       const next=()=>{
         let k=0;while(k<p.length&&trip.done.includes(p[k].id))k++;
-        cluster.remove();lines.clearLayers();$('end').textContent='Terminar';$('start').hidden=true;
-        for(let j=seg.length-1;j>=0;j--)if(j>=k+off-1&&stopLeft(k)){seg[j].line.setStyle({weight:j===k+off-1?9:4});seg[j].line.addTo(lines)}
-        if(k+off&&stopLeft(k))seg[k+off-1].line.bringToFront();
+        clearNativeRoute();$('end').textContent='Terminar';$('start').hidden=true;
+        const features=[];
+        for(let j=0;j<seg.length;j++)if(j>=k+off-1&&stopLeft(k)){
+          const active=j===k+off-1;
+          features.push(routeLineFeature('leg-'+j,seg[j].coordinates,active?'#9aa6a1':seg[j].color,active?5:4,active?.48:1));
+          if(active)features.push(routeLineFeature('active-'+j,seg[j].coordinates,seg[j].color,7,.98,'active'));
+        }
         p.slice(k).forEach((st,n)=>{
           const color=(seg[k+n+off-1]||seg[0]).color;
-          const tip=el('b',st.name);tip.style.color=color;
-          L.circleMarker([st.lat,st.lng],{radius:n?7:11,color:'#fff',weight:3,fillColor:color,fillOpacity:1}).bindTooltip(tip,{permanent:true,direction:'top'}).addTo(lines);
+          features.push({type:'Feature',properties:{kind:'stop',color,radius:n?7:11},geometry:{type:'Point',coordinates:[st.lng,st.lat]}});
         });
-        cur=p[k]&&k+off?{line:seg[k+off-1].line,stop:p[k],fullPts:seg[k+off-1].line.getLatLngs(),progressIndex:0,activeLine:null}:p[k]?{stop:p[k]}:null;
-        if(cur&&cur.line){
-          const routeColor=seg[k+off-1].color;
-          cur.line.setStyle({color:'#9aa6a1',weight:5,opacity:.48});
-          cur.activeLine=L.polyline(cur.fullPts,{color:routeColor,weight:7,opacity:.98,lineCap:'round',lineJoin:'round'}).addTo(lines);
-        }
+        setNativeRouteFeatures(features);
+        cur=p[k]&&k+off?{coordinates:seg[k+off-1].coordinates,stop:p[k],progressIndex:0}:p[k]?{stop:p[k]}:null;
         follow();
-        if(p[k]&&!live){const l=k+off?seg[k+off-1].line.getBounds():L.latLngBounds([[p[k].lat,p[k].lng]]);map.fitBounds(l,{padding:[70,110],maxZoom:17})}
+        if(p[k]&&!live){const coords=k+off?seg[k+off-1].coordinates:[[p[k].lng,p[k].lat]];nativeMap.fitBounds(routeBounds(coords),{padding:{top:70,bottom:70,left:110,right:110},maxZoom:17})}
         $('cloud').hidden=false;navStop=p[k]||null;navManeuvers=(seg[k+off-1]&&r.legs[k+off-1]?r.legs[k+off-1].steps||[]:[]).filter(st=>st.maneuver&&Array.isArray(st.maneuver.location));navManeuverIndex=0;$('due').textContent=!p[k]?'Ruta completa':back?`Bajar en ${p[k].name}`:`Recoger en ${p[k].name}`;$('navBadge').textContent=!p[k]?'RECORRIDO FINALIZADO':back?'PRÓXIMA BAJADA':'PRÓXIMA RECOGIDA';$('navDistance').textContent='--';$('navHint').textContent=p[k]?(p[k].hora?'Hora programada: '+p[k].hora:'Sigue la línea de ruta marcada'):'Has completado todas las paradas.';
         const x=p[k];$('acts').hidden=false;$('ok').disabled=!x;$('undo').disabled=!trip.done.length;
         $('ok').textContent=!x?'Ruta completa':back?(trip.done.length?`Ya bajó: ${x.name}`:`Salimos de ${x.name}`):(k===p.length-1?`Llegamos: ${x.name}`:`Ya subió: ${x.name}`);
@@ -616,11 +627,11 @@ async function show(back,quiet,pos,live){
       cum+=w;
       if(i){const c=tb.rows[tb.rows.length-1].cells[0];c.style.background=seg[i-1].color;c.style.color='#fff'}
       const wp=j.waypoints&&j.waypoints[i];
-      if(wp&&wp.distance>25){moved.push(`${x.name} (${Math.round(wp.distance)} m)`);L.polyline([[x.lat,x.lng],[wp.location[1],wp.location[0]]],{color:'#f2b705',dashArray:'4 6'}).addTo(lines)}
+      if(wp&&wp.distance>25){moved.push(`${x.name} (${Math.round(wp.distance)} m)`);routeFeaturesBase.push(routeLineFeature('offpath-'+i,[[x.lng,x.lat],wp.location],'#f2b705',3,1,'offpath'));setNativeRouteFeatures(routeFeaturesBase)}
     });
     $('detail').append(tb);
     if(moved.length)$('summary').textContent+=` La ruta llega solo al camino más cercano en: ${moved.join(', ')}. El pin no cambió.`;
-    if(!(trip&&trip.back===back))map.fitBounds(L.latLngBounds(q.map(s=>[s.lat,s.lng])),{padding:[30,30]});
+    if(!(trip&&trip.back===back)){const coords=q.map(x=>[x.lng,x.lat]);nativeMap.fitBounds(routeBounds(coords),{padding:30})}
     const miss=data.stops.length-p.length;
     if(start!==null&&t)start=`Inicia la ruta aprox. a las ${hhmm(start)}.`;else start='Escribe en el menú la hora de llegada para saber cuándo iniciar.';
     say(trip&&trip.back===back?'Ruta en curso.':`${start} ${$('summary').textContent}`+(miss?` Quedaron fuera ${miss} paradas sin pin.`:''));
@@ -632,8 +643,8 @@ let cur=null,navStop=null,navManeuvers=[],navManeuverIndex=0,watchId=null,away=0
 const awake=()=>navigator.wakeLock?.request('screen').then(l=>lock=l).catch(()=>{});
 document.addEventListener('visibilitychange',()=>{if(watchId!==null&&!document.hidden)awake()});
 function unfollow(){if(watchId!==null)navigator.geolocation.clearWatch(watchId);watchId=null;cur=null;navStop=null;navManeuvers=[];navManeuverIndex=0;away=0;$("cloud").hidden=true;setHeadingMode(false);lock?.release();lock=null}
-function offRoute(ll,line){
-  const P=x=>{const lat=Math.max(-85.05112878,Math.min(85.05112878,+x[0]))*Math.PI/180;return{x:6378137*(+x[1])*Math.PI/180,y:6378137*Math.log(Math.tan(Math.PI/4+lat/2))}},a=line.getLatLngs(),m=P(ll);let d=Infinity;
+function offRoute(ll,coordinates){
+  const P=x=>{const lat=Math.max(-85.05112878,Math.min(85.05112878,+x[1]))*Math.PI/180;return{x:6378137*(+x[0])*Math.PI/180,y:6378137*Math.log(Math.tan(Math.PI/4+lat/2))}},a=coordinates,m=P([ll[1],ll[0]]);let d=Infinity;
   for(let i=1;i<a.length;i++){const p=P(a[i-1]),q=P(a[i]),dx=q.x-p.x,dy=q.y-p.y,t=Math.max(0,Math.min(1,((m.x-p.x)*dx+(m.y-p.y)*dy)/(dx*dx+dy*dy||1)));d=Math.min(d,Math.hypot(m.x-(p.x+t*dx),m.y-(p.y+t*dy)));}
   return d;
 }
@@ -668,7 +679,7 @@ function follow(){
       }
     }
     if(!cur||acc>40||map.distance(ll,[cur.stop.lat,cur.stop.lng])<60){away=0;return}
-    away=!cur.line||offRoute(ll,cur.line)>Math.max(60,acc*2)?away+1:0;
+    away=!cur.coordinates||offRoute(ll,cur.coordinates)>Math.max(60,acc*2)?away+1:0;
     if(away<2||busy||Date.now()-lastFix<20000)return;
     busy=true;away=0;lastFix=Date.now();$('fromMe').checked=true;
     await show(trip.back,true,{lat,lng,acc,heading},true);busy=false;
