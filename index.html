@@ -243,7 +243,7 @@ body:has(#cloud:not([hidden])) #offlineStatus{display:none}
 <pre id="table"></pre>
 <details>
 <summary>Configuración y respaldo</summary>
-<p>Teselas (mapa base)</p><div class="row"><input id="tiles" aria-label="URL de teselas"></div>
+<p>Estilo del mapa (URL de estilo vectorial o plantilla raster)</p><div class="row"><input id="tiles" aria-label="URL de estilo o teselas"></div>
 <p>Atribución del mapa</p><div class="row"><input id="attr" aria-label="Atribución"></div>
 <p>Servidor de rutas OSRM</p><div class="row"><input id="osrm" aria-label="Servidor OSRM"></div>
 <p>Servidor de búsqueda (vacío = desactivado). Puedes usar https://nominatim.openstreetmap.org solo para pruebas y si aceptas su <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener">política</a>: máximo 1 consulta por segundo entre todos los usuarios, sin autocompletado, sin datos personales.</p><div class="row"><input id="geo" aria-label="Servidor de búsqueda"></div>
@@ -259,9 +259,9 @@ body:has(#cloud:not([hidden])) #offlineStatus{display:none}
 <p id="mapEstimate" role="status">Mueve y ajusta el mapa a la zona que quieras guardar; después estima y descarga.</p>
 <div class="row"><button id="listMaps">Actualizar mapas guardados</button><button id="deleteMaps">Eliminar mapas offline</button></div>
 <div id="mapPacks" aria-live="polite"></div><p id="storageUsage"><small>Calculando almacenamiento…</small></p>
-<p><small>OpenStreetMap estándar no permite descargas masivas ni uso offline desde su servidor público. No se habilitan descargas para tile.openstreetmap.org. La descarga requiere un proveedor compatible con CORS y permiso explícito para almacenamiento offline.</small></p>
+<p><small>OpenFreeMap no requiere clave API. Las zonas visitadas se guardan en caché para facilitar el uso sin conexión. Para un mapa regional completo sin conexión, importa un archivo PMTiles. La descarga por zona de esta pantalla solo funciona con proveedores raster que autoricen expresamente el almacenamiento offline; no descarga teselas masivas de OpenStreetMap.</small></p>
 </section>
-<p id="appVersion" style="margin:14px 2px 2px;padding-top:10px;border-top:1px solid var(--line);font-size:12px;opacity:.72;text-align:right">Rutas EMZ · Versión 0.9.3 · MapLibre nativo</p>
+<p id="appVersion" style="margin:14px 2px 2px;padding-top:10px;border-top:1px solid var(--line);font-size:12px;opacity:.72;text-align:right">Rutas EMZ · Versión 0.9.4 · MapLibre nativo</p>
 </details>
 </main>
 <script src="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
@@ -270,15 +270,15 @@ body:has(#cloud:not([hidden])) #offlineStatus{display:none}
 <script>
 const $=id=>document.getElementById(id), KEY='paradas-v1';
 const say=t=>$('msg').textContent=t;
-let data={stops:[],cfg:{tiles:'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',attr:'© OpenStreetMap contributors © CARTO',osrm:'https://router.project-osrm.org',geo:'',vh:'https://valhalla1.openstreetmap.de',alt:'2.8',anc:'2.1',lar:'6.7'}};
+let data={stops:[],cfg:{tiles:'https://tiles.openfreemap.org/styles/dark',attr:'OpenFreeMap © OpenMapTiles · Datos de OpenStreetMap',osrm:'https://router.project-osrm.org',geo:'',vh:'https://valhalla1.openstreetmap.de',alt:'2.8',anc:'2.1',lar:'6.7'}};
 const valid=s=>s&&typeof s.name==='string'&&(s.lat===null&&s.lng===null||Number.isFinite(s.lat)&&Number.isFinite(s.lng)&&Math.abs(s.lat)<=90&&Math.abs(s.lng)<=180);
 let readFailed=false,localDataLoaded=false;
 try{const raw=localStorage.getItem(KEY);if(raw){const d=JSON.parse(raw);if(!d.stops.every(valid))throw 0;data={stops:d.stops,cfg:{...data.cfg,...d.cfg},times:{...d.times}};localDataLoaded=true}}
 catch{readFailed=true;say('No se pudieron leer los datos guardados. No se sobrescribirán; importa un respaldo.')}
-// Migra únicamente el proveedor predeterminado anterior; respeta URLs personalizadas del usuario.
-if(data.cfg.tiles==='https://tile.openstreetmap.org/{z}/{x}/{y}.png'){
-  data.cfg.tiles='https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png';
-  data.cfg.attr='© OpenStreetMap contributors © CARTO';
+// Migra únicamente los proveedores predeterminados antiguos; respeta URLs personalizadas del usuario.
+if(data.cfg.tiles==='https://tile.openstreetmap.org/{z}/{x}/{y}.png'||data.cfg.tiles==='https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png'){
+  data.cfg.tiles='https://tiles.openfreemap.org/styles/dark';
+  data.cfg.attr='OpenFreeMap © OpenMapTiles · Datos de OpenStreetMap';
 }
 function persist(){
   if(readFailed)return false;
@@ -340,8 +340,10 @@ function installRasterCacheProtocol(){
  rasterCacheProtocolReady=true;
 }
 const nativeRasterStyle=()=>({version:8,sources:{rutasRaster:{type:'raster',tiles:['rutas-cache://tiles/{z}/{x}/{y}?provider='+encodeURIComponent(data.cfg.tiles)],tileSize:256,attribution:data.cfg.attr,maxzoom:19}},layers:[{id:'rutasRaster',type:'raster',source:'rutasRaster'}]});
+function isVectorStyleUrl(value){try{const u=new URL(value);return u.protocol==='https:'&&(u.hostname==='tiles.openfreemap.org'&&u.pathname.startsWith('/styles/')||u.pathname.endsWith('.json'))}catch{return false}}
+function mapBaseStyle(){return isVectorStyleUrl(data.cfg.tiles)?data.cfg.tiles:nativeRasterStyle()}
 installRasterCacheProtocol();
-const nativeMap=new maplibregl.Map({container:'mapBase',style:nativeRasterStyle(),center:initialCenter,zoom:14,maxZoom:19,attributionControl:true,dragRotate:true,touchZoomRotate:true,pitchWithRotate:false});
+const nativeMap=new maplibregl.Map({container:'mapBase',style:mapBaseStyle(),center:initialCenter,zoom:14,maxZoom:19,attributionControl:true,dragRotate:true,touchZoomRotate:true,pitchWithRotate:false});
 nativeMap.on('style.load',()=>{ensureRouteLayers()});
 nativeMap.on('load',()=>{nativeMap.addControl(new maplibregl.NavigationControl({showCompass:false,visualizePitch:false}),'top-left');nativeMap.resize()});
 nativeMap.on('click',e=>{if(editing){setDraft([e.lngLat.lat,e.lngLat.lng]);say('Revisa la posición y toca «Guardar ubicación».')}});
@@ -351,7 +353,7 @@ let base;
 let maplibreProtocol=null;
 
 function tileProviderKey(){return encodeURIComponent(data.cfg.tiles).replace(/%/g,'_').slice(0,100)}
-function setBase(){if(!nativeMap)return;const style=nativeRasterStyle();if(nativeMap.isStyleLoaded())nativeMap.setStyle(style);else nativeMap.once('load',()=>nativeMap.setStyle(style));base=true;}
+function setBase(){if(!nativeMap)return;const style=mapBaseStyle();if(nativeMap.isStyleLoaded())nativeMap.setStyle(style);else nativeMap.once('load',()=>nativeMap.setStyle(style));base=true;}
 let vectorBase=null,vectorArchiveId=null,activePmtilesArchive=null;
 function makeProtomapsStyle(sourceKey){
   return {version:8,glyphs:'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf',sprite:'https://protomaps.github.io/basemaps-assets/sprites/v4/dark',sources:{rutas:{type:'vector',url:'pmtiles://'+sourceKey,attribution:'© OpenStreetMap contributors'}},layers:basemaps.layers('rutas',basemaps.namedFlavor('dark'),{lang:'es'})};
@@ -722,7 +724,7 @@ $('cancel').onclick=()=>{stopEdit();say('Sin cambios.')};
 for(const k of ['tiles','attr','osrm','geo','vh','alt','anc','lar'])$(k).value=data.cfg[k];
 $('apply').onclick=()=>{
   for(const k of ['tiles','attr','osrm','geo','vh','alt','anc','lar'])data.cfg[k]=$(k).value.trim();
-  cache.clear();setBase();render();if(persist())say('Configuración guardada.');
+  cache.clear();setBase();updateOfflineMapControls();render();if(persist())say('Configuración guardada.');
 };
 $('exp').onclick=()=>{
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
@@ -900,12 +902,14 @@ function tilesForBounds(bounds,z){const nw=tileXY(bounds.getNorth(),bounds.getWe
 function mapPlan(){const min=Math.max(1,Math.min(18,+$('offlineMinZoom').value||12)),max=Math.max(min,Math.min(19,+$('offlineMaxZoom').value||15)),bounds=nativeMap.getBounds(),all=[];for(let z=min;z<=max;z++)all.push(...tilesForBounds(bounds,z));return{min,max,bounds,count:all.length,tiles:all}}
 function mapEstimate(){const p=mapPlan();$('mapEstimate').textContent=`Zona visible · zoom ${p.min}–${p.max}: ${p.count} teselas estimadas. Almacenamiento aproximado: ${(p.count*25/1024).toFixed(1)} MB (estimación; depende del proveedor).` ;return p}
 $('estimateMap').onclick=mapEstimate;
+function updateOfflineMapControls(){const vector=isVectorStyleUrl(data.cfg.tiles);$('downloadMap').disabled=vector;$('estimateMap').disabled=vector;if(vector)$('mapEstimate').textContent='Estilo vectorial activo. Para descargar una región completa, importa un archivo PMTiles; las teselas visitadas se guardan automáticamente en caché.'}
 let mapDownloadState={running:false,cancel:false,completed:new Set()};
 async function loadDownloadedTiles(){
   const cache=await caches.open(TILE_CACHE_PREFIX+tileProviderKey());
   const keys=await cache.keys();return new Set(keys.map(r=>r.url));
 }
 $('downloadMap').onclick=async()=>{
+  if(isVectorStyleUrl(data.cfg.tiles))return say('Este estilo vectorial no se puede descargar con el gestor raster. Para uso sin conexión completo, importa un mapa regional PMTiles; las zonas que ya visitaste se conservan en caché.');
   const provider=data.cfg.tiles.trim(),host=(()=>{try{return new URL(provider).hostname}catch{return''}})();
   if(!navigator.onLine)return say('Conéctate a Internet para descargar el mapa.');
   if(!provider.startsWith('https://')||!host)return say('Configura un proveedor HTTPS válido.');
@@ -966,7 +970,7 @@ $('deleteMaps').onclick=async()=>{
 // Registro PWA con rutas relativas al subdirectorio /Rutas/.
 if('serviceWorker' in navigator&&location.protocol==='https:')window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{scope:'./'}).then(()=>say('Rutas EMZ lista. Los recursos se preparan para uso sin conexión.')).catch(e=>say('No se pudo registrar el modo offline: '+e.message)));
 initStorage();
-setBase();render();
+setBase();updateOfflineMapControls();render();
 if(!trip)refresh();
 if(trip&&located().length>1)show(trip.back);
 updateOfflineStatus();
