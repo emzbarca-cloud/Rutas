@@ -345,8 +345,9 @@ const map=L.map('map',{maxZoom:19,zoomControl:true,zoomAnimation:false,fadeAnima
 let syncingCamera=false;
 function syncNativeFromLeaflet(){if(syncingCamera||!nativeMap||!nativeMap.loaded())return;syncingCamera=true;nativeMap.jumpTo({center:[map.getCenter().lng,map.getCenter().lat],zoom:map.getZoom(),bearing:(map.getBearing?map.getBearing():0)});syncingCamera=false;}
 function syncLeafletFromNative(){if(syncingCamera||!nativeMap)return;syncingCamera=true;const c=nativeMap.getCenter();map.setView([c.lat,c.lng],nativeMap.getZoom(),{animate:false});syncingCamera=false;}
-map.on('moveend zoomend',syncNativeFromLeaflet);
+map.on('moveend zoomend rotateend',syncNativeFromLeaflet);
 nativeMap.on('moveend',syncLeafletFromNative);
+nativeMap.on('style.load',syncNativeFromLeaflet);
 nativeMap.on('load',()=>{syncNativeFromLeaflet();nativeMap.resize()});
 window.addEventListener('resize',()=>nativeMap.resize());
 let base;
