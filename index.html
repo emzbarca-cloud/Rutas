@@ -574,7 +574,7 @@ function updateHeadingGps(ll,heading,speed,acc){
   if(lastHeading===null)lastHeading=candidate;
   else{
     let delta=((candidate-lastHeading+540)%360)-180;
-    const alpha=gpsValid?.28:.12;
+    const alpha=gpsValid?.28:.35;
     lastHeading=(lastHeading+delta*alpha+360)%360;
   }
   if(typeof map.setBearing==='function'&&now-lastBearingAt>250){
