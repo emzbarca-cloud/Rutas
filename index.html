@@ -699,10 +699,10 @@ $('imp').onchange=async e=>{
 };
 let dupOk=null,meLayer=L.layerGroup().addTo(map);
 let headingMode=false,lastHeading=null,lastGpsCenter=null,lastCameraAt=0,lastHeadingFix=null;
-// RUTAS EMZ CONTINUOUS HEADING v1
-let targetBearing=null,displayBearing=null,bearingFrame=0,lastBearingRender=0;
-let gpsMarker=null,gpsAccuracy=null,gpsAnimFrame=0,gpsFrom=null,gpsTarget=null,gpsFrameStart=0,gpsFrameDuration=700;
-let gpsHeadingSamples=[],lastGpsSpeed=0,followCamera=true;
+// Unified Strada-style GPS animation: position and bearing share one frame clock.
+let navFrame=0,navLastFixAt=0,navFrameStart=0,navDuration=700;
+let navPosFrom=null,navPosTo=null,navBearingFrom=null,navBearingTo=null,navDisplayedBearing=null;
+let gpsMarker=null,gpsAccuracy=null,followCamera=true,lastGpsSpeed=0;
 map.on('dragstart',()=>{followCamera=false;});
 const gpsArrow=L.divIcon({className:'',html:'<div style="width:30px;height:30px;border-radius:50%;background:#1677ff;border:3px solid white;box-shadow:0 1px 7px #0008;display:grid;place-items:center;color:white;font-size:19px;font-weight:900">▲</div>',iconSize:[30,30],iconAnchor:[15,15]});
 function updateGpsVisual(ll,acc){
@@ -710,26 +710,13 @@ function updateGpsVisual(ll,acc){
   if(!gpsMarker){
     gpsMarker=L.marker(target,{icon:gpsArrow,keyboard:false,zIndexOffset:2000}).addTo(meLayer);
     gpsAccuracy=L.circle(target,{radius:Math.max(1,acc),color:'#1677ff',weight:1,opacity:.35,fillOpacity:.07}).addTo(meLayer);
-    gpsFrom=target;gpsTarget=target;gpsFrameStart=now;
+    navPosFrom=target;navPosTo=target;navFrameStart=now;navLastFixAt=Date.now();
   }else{
-    gpsFrom=gpsMarker.getLatLng();gpsTarget=target;gpsFrameStart=now;
-    gpsFrameDuration=Math.max(350,Math.min(1100,Math.max(350,(Date.now()-lastGpsVisualAt)||700)));
-    gpsAccuracy.setLatLng(target);gpsAccuracy.setRadius(Math.max(1,acc));
+    navPosFrom=gpsMarker.getLatLng();navPosTo=target;navFrameStart=now;
+    navDuration=Math.max(300,Math.min(1500,Date.now()-navLastFixAt||700));
+    navLastFixAt=Date.now();gpsAccuracy.setLatLng(target);gpsAccuracy.setRadius(Math.max(1,acc));
   }
-  lastGpsVisualAt=Date.now();
-  if(!gpsAnimFrame)gpsAnimFrame=requestAnimationFrame(animateGpsMarker);
-}
-let lastGpsVisualAt=0;
-function animateGpsMarker(now){
-  if(!gpsMarker||!gpsFrom||!gpsTarget){gpsAnimFrame=0;return}
-  const t=Math.max(0,Math.min(1,(now-gpsFrameStart)/gpsFrameDuration));
-  // Ease-out interpolation hides jumps between sparse GPS fixes without lagging excessively.
-  const eased=1-Math.pow(1-t,2);
-  const lat=gpsFrom.lat+(gpsTarget.lat-gpsFrom.lat)*eased;
-  const lng=gpsFrom.lng+(gpsTarget.lng-gpsFrom.lng)*eased;
-  gpsMarker.setLatLng([lat,lng]);
-  if(t<1)gpsAnimFrame=requestAnimationFrame(animateGpsMarker);
-  else gpsAnimFrame=0;
+  if(!navFrame)navFrame=requestAnimationFrame(animateNavigationFrame);
 }
 function bearingBetween(a,b){
   const r=Math.PI/180,lat1=a[0]*r,lat2=b[0]*r,dl=(b[1]-a[1])*r;
@@ -741,62 +728,61 @@ function smoothBearing(current,target,alpha){
   const delta=((target-current+540)%360)-180;
   return (current+delta*alpha+360)%360;
 }
+function animateNavigationFrame(now){
+  navFrame=0;
+  if(!gpsMarker||!navPosFrom||!navPosTo)return;
+  const t=Math.max(0,Math.min(1,(now-navFrameStart)/navDuration));
+  const eased=t*t*(3-2*t);
+  const lat=navPosFrom.lat+(navPosTo.lat-navPosFrom.lat)*eased;
+  const lng=navPosFrom.lng+(navPosTo.lng-navPosFrom.lng)*eased;
+  gpsMarker.setLatLng([lat,lng]);
+  if(headingMode&&navBearingTo!==null&&typeof map.setBearing==='function'){
+    if(navBearingFrom===null)navBearingFrom=navDisplayedBearing===null?navBearingTo:navDisplayedBearing;
+    const d=((navBearingTo-navBearingFrom+540)%360)-180;
+    navDisplayedBearing=(navBearingFrom+d*eased+360)%360;
+    map.setBearing(-navDisplayedBearing,{animate:false});
+  }
+  if(t<1|| (headingMode&&navBearingTo!==null&&Math.abs(((navBearingTo-navDisplayedBearing+540)%360)-180)>.4)){
+    navFrame=requestAnimationFrame(animateNavigationFrame);
+  }else{
+    navPosFrom=navPosTo;navBearingFrom=navBearingTo;navDisplayedBearing=navBearingTo;
+  }
+}
 function setHeadingMode(on){
   headingMode=!!on;
   $('headingMode').setAttribute('aria-pressed',String(headingMode));
   $('headingMode').title=headingMode?'Navegación activa · tocar para norte arriba':'Norte arriba · tocar para orientar según el recorrido';
   $('headingMode').textContent=headingMode?'➤':'N';
   if(!headingMode){
-    lastHeading=null;targetBearing=null;displayBearing=null;gpsHeadingSamples=[];lastHeadingFix=null;
-    if(bearingFrame){cancelAnimationFrame(bearingFrame);bearingFrame=0;}
+    navBearingTo=null;navBearingFrom=null;navDisplayedBearing=null;lastHeading=null;lastHeadingFix=null;
     if(typeof map.resetNorth==='function')map.resetNorth({animate:true,duration:.35});
-  }else if(lastHeading!==null&&typeof map.setBearing==='function'){
-    targetBearing=lastHeading;
-    if(displayBearing===null)displayBearing=lastHeading;
-    if(!bearingFrame)bearingFrame=requestAnimationFrame(animateMapBearing);
+  }else if(lastHeading!==null){
+    navBearingFrom=navDisplayedBearing===null?lastHeading:navDisplayedBearing;navBearingTo=lastHeading;
+    if(!navFrame)navFrame=requestAnimationFrame(animateNavigationFrame);
   }
-}
-function animateMapBearing(now){
-  bearingFrame=0;
-  if(!headingMode||targetBearing===null||typeof map.setBearing!=='function')return;
-  if(now-lastBearingRender<30){bearingFrame=requestAnimationFrame(animateMapBearing);return;}
-  const dt=lastBearingRender?Math.min(100,now-lastBearingRender):33;
-  lastBearingRender=now;
-  const delta=((targetBearing-displayBearing+540)%360)-180;
-  displayBearing=(displayBearing+delta*(1-Math.exp(-dt/190))+360)%360;
-  map.setBearing(-displayBearing,{animate:false});
-  const remaining=Math.abs(((targetBearing-displayBearing+540)%360)-180);
-  if(remaining>.35)bearingFrame=requestAnimationFrame(animateMapBearing);
-  else{displayBearing=targetBearing;map.setBearing(-displayBearing,{animate:false});lastBearingRender=0;}
 }
 $('headingMode').onclick=()=>setHeadingMode(!headingMode);
 function updateHeadingGps(ll,heading,speed,acc){
   if(!headingMode||acc>55)return;
   const now=Date.now(),gpsValid=Number.isFinite(heading)&&heading>=0&&Number.isFinite(speed)&&speed>1.2;
   let candidate=null;
-  if(gpsValid){
-    candidate=heading;lastGpsSpeed=speed;
-  }else if(lastHeadingFix){
-    const moved=map.distance(lastHeadingFix,ll);
-    if(moved>=8&&moved<=100)candidate=bearingBetween(lastHeadingFix,ll);
-  }
+  if(gpsValid){candidate=heading;lastGpsSpeed=speed;}
+  else if(lastHeadingFix){const moved=map.distance(lastHeadingFix,ll);if(moved>=8&&moved<=100)candidate=bearingBetween(lastHeadingFix,ll);}
   if(acc<=30&&(!lastHeadingFix||map.distance(lastHeadingFix,ll)>=8))lastHeadingFix=ll;
   if(candidate!==null){
-    lastHeading=smoothBearing(lastHeading,candidate,gpsValid?.22:.14);
+    const current=navBearingTo===null?candidate:navBearingTo;
+    navBearingFrom=navDisplayedBearing===null?current:navDisplayedBearing;
+    navBearingTo=smoothBearing(current,candidate,gpsValid?.28:.16);
+    navFrameStart=performance.now();navDuration=Math.max(300,Math.min(1500,now-navLastFixAt||700));
+    lastHeading=navBearingTo;
+    if(!navFrame)navFrame=requestAnimationFrame(animateNavigationFrame);
   }
-  // Camera follows at a measured cadence; the marker itself is interpolated at display rate.
   if(followCamera&&acc<=45&&now-lastCameraAt>1100){
     lastCameraAt=now;lastGpsCenter=ll;
-    const z=Math.max(map.getZoom(),17);
-    if(map.getZoom()<17)map.setZoom(z,{animate:false});
+    if(map.getZoom()<17)map.setZoom(17,{animate:false});
     const target=map.project(L.latLng(ll)).add([0,Math.round(window.innerHeight*.12)]);
-    map.panTo(map.unproject(target),{animate:true,duration:.28,easeLinearity:.3,noMoveStart:true});
+    map.panTo(map.unproject(target),{animate:true,duration:.35,easeLinearity:.25,noMoveStart:true});
   }else lastGpsCenter=ll;
-  if(lastHeading!==null&&typeof map.setBearing==='function'){
-    targetBearing=lastHeading;
-    if(displayBearing===null)displayBearing=lastHeading;
-    if(!bearingFrame)bearingFrame=requestAnimationFrame(animateMapBearing);
-  }
 }
 function updateRouteProgress(ll,acc){
   if(!cur||!cur.fullPts||!cur.activeLine||acc>40||cur.fullPts.length<2)return;
