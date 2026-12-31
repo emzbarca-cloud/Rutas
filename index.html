@@ -343,7 +343,7 @@ installRasterCacheProtocol();
 const nativeMap=new maplibregl.Map({container:'mapBase',style:nativeRasterStyle(),center:initialCenter,zoom:14,maxZoom:19,attributionControl:true,dragRotate:true,touchZoomRotate:true,pitchWithRotate:false});
 const map=L.map('map',{maxZoom:19,zoomControl:true,zoomAnimation:false,fadeAnimation:false,markerZoomAnimation:false}).setView([19.7047,-103.4617],14);
 let syncingCamera=false;
-function syncNativeFromLeaflet(){if(syncingCamera||!nativeMap||!nativeMap.loaded())return;syncingCamera=true;nativeMap.jumpTo({center:[map.getCenter().lng,map.getCenter().lat],zoom:map.getZoom(),bearing:(map.getBearing?map.getBearing():0)});syncingCamera=false;}
+function syncNativeFromLeaflet(){if(syncingCamera||!nativeMap||!nativeMap.loaded())return;syncingCamera=true;nativeMap.jumpTo({center:[map.getCenter().lng,map.getCenter().lat],zoom:map.getZoom(),bearing:nativeMap.getBearing()});syncingCamera=false;}
 function syncLeafletFromNative(){if(syncingCamera||!nativeMap)return;syncingCamera=true;const c=nativeMap.getCenter();map.setView([c.lat,c.lng],nativeMap.getZoom(),{animate:false});syncingCamera=false;}
 map.on('moveend zoomend rotateend',syncNativeFromLeaflet);
 nativeMap.on('moveend',syncLeafletFromNative);
