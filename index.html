@@ -718,15 +718,22 @@ let gpsMarker=null,gpsAccuracy=null,followCamera=true,lastGpsSpeed=0;
 map.on('dragstart',()=>{followCamera=false;});
 const gpsArrow=L.divIcon({className:'',html:'<div style="width:30px;height:30px;border-radius:50%;background:#1677ff;border:3px solid white;box-shadow:0 1px 7px #0008;display:grid;place-items:center;color:white;font-size:19px;font-weight:900">▲</div>',iconSize:[30,30],iconAnchor:[15,15]});
 function updateGpsVisual(ll,acc){
-  const now=performance.now(),target=L.latLng(ll[0],ll[1]);
+  const now=performance.now(),wallNow=Date.now(),target=L.latLng(ll[0],ll[1]);
   if(!gpsMarker){
     gpsMarker=L.marker(target,{icon:gpsArrow,keyboard:false,zIndexOffset:2000}).addTo(meLayer);
     gpsAccuracy=L.circle(target,{radius:Math.max(1,acc),color:'#1677ff',weight:1,opacity:.35,fillOpacity:.07}).addTo(meLayer);
-    navPosFrom=target;navPosTo=target;navFrameStart=now;navLastFixAt=Date.now();
+    navPosFrom=target;navPosTo=target;navFrameStart=now;navLastFixAt=wallNow;
   }else{
-    navPosFrom=gpsMarker.getLatLng();navPosTo=target;navFrameStart=now;
-    navDuration=Math.max(300,Math.min(1500,Date.now()-navLastFixAt||700));
-    navLastFixAt=Date.now();gpsAccuracy.setLatLng(target);gpsAccuracy.setRadius(Math.max(1,acc));
+    const previous=navPosTo||gpsMarker.getLatLng();
+    const elapsed=navLastFixAt?wallNow-navLastFixAt:0;
+    // Igual que StradaOS: una lectura tras perder GPS o un salto grande no se anima.
+    const snap=elapsed>5000||Math.abs(target.lat-previous.lat)>0.003||Math.abs(target.lng-previous.lng)>0.003;
+    navPosFrom=snap?target:gpsMarker.getLatLng();
+    navPosTo=target;
+    navFrameStart=now;
+    navDuration=snap?1:Math.max(300,Math.min(1500,elapsed||700));
+    navLastFixAt=wallNow;
+    gpsAccuracy.setLatLng(target);gpsAccuracy.setRadius(Math.max(1,acc));
   }
   if(!navFrame)navFrame=requestAnimationFrame(animateNavigationFrame);
 }
