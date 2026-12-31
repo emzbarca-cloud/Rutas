@@ -511,7 +511,13 @@ async function show(back,quiet,pos,live){
           const tip=el('b',st.name);tip.style.color=color;
           L.circleMarker([st.lat,st.lng],{radius:n?7:11,color:'#fff',weight:3,fillColor:color,fillOpacity:1}).bindTooltip(tip,{permanent:true,direction:'top'}).addTo(lines);
         });
-        cur=p[k]&&k+off?{line:seg[k+off-1].line,stop:p[k]}:p[k]?{stop:p[k]}:null;follow();
+        cur=p[k]&&k+off?{line:seg[k+off-1].line,stop:p[k],fullPts:seg[k+off-1].line.getLatLngs(),progressIndex:0,activeLine:null}:p[k]?{stop:p[k]}:null;
+        if(cur&&cur.line){
+          const routeColor=seg[k+off-1].color;
+          cur.line.setStyle({color:'#9aa6a1',weight:5,opacity:.48});
+          cur.activeLine=L.polyline(cur.fullPts,{color:routeColor,weight:7,opacity:.98,lineCap:'round',lineJoin:'round'}).addTo(lines);
+        }
+        follow();
         if(p[k]&&!live){const l=k+off?seg[k+off-1].line.getBounds():L.latLngBounds([[p[k].lat,p[k].lng]]);map.fitBounds(l,{padding:[70,110],maxZoom:17})}
         $('cloud').hidden=false;navStop=p[k]||null;navManeuvers=(seg[k+off-1]&&r.legs[k+off-1]?r.legs[k+off-1].steps||[]:[]).filter(st=>st.maneuver&&Array.isArray(st.maneuver.location));navManeuverIndex=0;$('due').textContent=!p[k]?'Ruta completa':back?`Bajar en ${p[k].name}`:`Recoger en ${p[k].name}`;$('navBadge').textContent=!p[k]?'RECORRIDO FINALIZADO':back?'PRÓXIMA BAJADA':'PRÓXIMA RECOGIDA';$('navDistance').textContent='--';$('navHint').textContent=p[k]?(p[k].hora?'Hora programada: '+p[k].hora:'Sigue la línea de ruta marcada'):'Has completado todas las paradas.';
         const x=p[k];$('acts').hidden=false;$('ok').disabled=!x;$('undo').disabled=!trip.done.length;
@@ -568,7 +574,7 @@ function follow(){
     meLayer.clearLayers();L.circle(ll,{radius:acc}).addTo(meLayer);
     const arrow=L.divIcon({className:'',html:'<div style="width:30px;height:30px;border-radius:50%;background:#1677ff;border:3px solid white;box-shadow:0 1px 7px #0008;display:grid;place-items:center;color:white;font-size:19px;font-weight:900">▲</div>',iconSize:[30,30],iconAnchor:[15,15]});
     L.marker(ll,{icon:arrow,keyboard:false,zIndexOffset:2000}).addTo(meLayer);
-    updateHeadingGps(ll,heading,speed,acc);
+    updateHeadingGps(ll,heading,speed,acc);updateRouteProgress(ll,acc);
     if(navStop&&acc<=60){
       while(navManeuverIndex<navManeuvers.length-1){
         const loc=navManeuvers[navManeuverIndex].maneuver.location;
@@ -726,6 +732,21 @@ function updateHeadingGps(ll,heading,speed,acc){
   if(typeof map.setBearing==='function'&&now-lastBearingAt>420){
     lastBearingAt=now;map.setBearing(-lastHeading,{animate:true,duration:.38});
   }
+}
+function updateRouteProgress(ll,acc){
+  if(!cur||!cur.fullPts||!cur.activeLine||acc>45||cur.fullPts.length<2)return;
+  const pts=cur.fullPts;let best=cur.progressIndex||0,bestDistance=Infinity;
+  // Search only forward so GPS jitter cannot repaint an already travelled section.
+  const end=Math.min(pts.length-1,best+90);
+  for(let i=Math.max(0,best-1);i<=end;i++){
+    const d=map.distance(ll,pts[i]);
+    if(d<bestDistance){bestDistance=d;best=i;}
+  }
+  if(bestDistance>55||best<=cur.progressIndex)return;
+  cur.progressIndex=best;
+  const remaining=pts.slice(best);
+  if(remaining.length>=2)cur.activeLine.setLatLngs([ll,...remaining.slice(1)]);
+  else cur.activeLine.setLatLngs([ll,pts[pts.length-1]]);
 }
 function parse(a,b){const n=v=>/^-?\d+([.,]\d+)?$/.test(v||'')?+v.replace(',','.'):NaN,x=n(a),y=n(b);return Math.abs(x)<=90&&Math.abs(y)<=180?[x,y]:null}
 function locate(){return new Promise((ok,no)=>{
