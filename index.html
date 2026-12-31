@@ -428,9 +428,11 @@ const cluster=L.markerClusterGroup({disableClusteringAtZoom:16,maxClusterRadius:
 const lines=L.layerGroup().addTo(map);
 // Marcadores de paradas dibujados por MapLibre; Leaflet conserva por ahora edición/rutas heredadas.
 let nativeStopMarkers=[];
+let nativeStopsVisible=true;
 function clearNativeStopMarkers(){for(const marker of nativeStopMarkers)marker.remove();nativeStopMarkers=[];}
 function renderNativeStopMarkers(){
   clearNativeStopMarkers();
+  if(!nativeStopsVisible)return;
   data.stops.forEach((stop,index)=>{
     if(stop.lat===null||stop.on===false||stop===editing)return;
     const node=document.createElement('div');node.className='pin';node.textContent=String(index+1);
@@ -443,12 +445,12 @@ function renderNativeStopMarkers(){
     nativeStopMarkers.push(marker);
   });
 }
-function setNativeStopsVisible(visible){nativeStopMarkers.forEach(marker=>{if(visible){if(!marker.getElement().isConnected)marker.addTo(nativeMap)}else marker.remove()});}
+function setNativeStopsVisible(visible){nativeStopsVisible=!!visible;if(nativeStopsVisible)renderNativeStopMarkers();else clearNativeStopMarkers();}
 const CATS={Otro:'#0b6e4f',Huerta:'#3f7d20',Parcela:'#8a6d1d',Domicilio:'#1d5fa8',Bodega:'#6b4a9c','Punto de reunión':'#b23a6b'};
 const icon=(n,edit,cat)=>L.divIcon({className:'',html:`<div class="pin${edit?' edit':''}" style="width:32px;height:32px;${edit?'':'background:'+(CATS[cat]||CATS.Otro)}">${n}</div>`,iconSize:[32,32],iconAnchor:[16,16]});
 let editing=null,draft=null;
 
-function clearRoute(){lines.clearLayers();$('summary').textContent='';$('detail').replaceChildren();$('acts').hidden=true;$('cloud').hidden=true;$('start').hidden=false;if($('pins').textContent==='Ocultar pines')cluster.addTo(map);$('table').textContent=''}
+function clearRoute(){lines.clearLayers();$('summary').textContent='';$('detail').replaceChildren();$('acts').hidden=true;$('cloud').hidden=true;$('start').hidden=false;$('table').textContent=''}
 function menu(open){$('panel').hidden=!open;$('menu').setAttribute('aria-expanded',open)}
 $('menu').onclick=()=>menu($('panel').hidden);
 function stopEdit(){if(draft)draft.remove();draft=editing=null;$('editBar').hidden=true;render()}
@@ -889,7 +891,7 @@ $('place').onclick=()=>{
   if(!editing){if(!$('name').value.trim())return say('Escribe el nombre de la parada.');$('add').onclick();if(!editing)return}
   menu(false);setDraft(c);map.setView(c,17);say('Revisa el pin y toca «Guardar ubicación».');
 };
-$('pins').onclick=()=>{const visible=$('pins').textContent==='Ocultar pines';if(visible){setNativeStopsVisible(false);cluster.remove();$('pins').textContent='Mostrar pines'}else{renderNativeStopMarkers();cluster.addTo(map);$('pins').textContent='Ocultar pines'}};
+$('pins').onclick=()=>{setNativeStopsVisible(!nativeStopsVisible);$('pins').textContent=nativeStopsVisible?'Ocultar pines':'Mostrar pines'};
 $('fit').onclick=()=>{const p=located();if(!p.length)return say('No hay paradas con pin.');menu(false);map.fitBounds(L.latLngBounds(p.map(x=>[x.lat,x.lng])),{padding:[40,40],maxZoom:17})};
 L.DomEvent.disableScrollPropagation($('panel'));
 function refresh(){
