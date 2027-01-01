@@ -387,6 +387,7 @@ const nativeRasterStyle=()=>({version:8,sources:{rutasRaster:{type:'raster',tile
 installRasterCacheProtocol();
 const nativeMap=new maplibregl.Map({container:'mapBase',style:nativeRasterStyle(),center:initialCenter,zoom:14,maxZoom:19,attributionControl:true,dragRotate:true,touchZoomRotate:true,pitchWithRotate:false});
 nativeMap.on('style.load',()=>{ensureRouteLayers()});
+nativeMap.on('error',e=>{const m=e&&e.error&&e.error.message;if(m)console.error('[Rutas EMZ · MapLibre]',m)});
 nativeMap.on('load',()=>{nativeMap.addControl(new maplibregl.NavigationControl({showCompass:false,visualizePitch:false}),'top-left');nativeMap.resize()});
 nativeMap.on('click',e=>{if(editing){setDraft([e.lngLat.lat,e.lngLat.lng]);say('Revisa la posición y toca «Guardar ubicación».')}});
 nativeMap.on('dragstart',()=>{followCamera=false});
@@ -449,20 +450,25 @@ $('removeVectorMap').onclick=async()=>{
   catch(e){say('No se pudo eliminar el mapa: '+e.message)}
 };
 const routeSourceId='rutas-route';
+const stopSourceId='rutas-route-stops';
 function ensureRouteLayers(){
  if(!nativeMap.isStyleLoaded())return false;
  if(!nativeMap.getSource(routeSourceId))nativeMap.addSource(routeSourceId,{type:'geojson',data:{type:'FeatureCollection',features:[]}});
- if(!nativeMap.getLayer('rutas-route-casing'))nativeMap.addLayer({id:'rutas-route-casing',type:'line',source:routeSourceId,filter:['in',['get','kind'],['literal',['route','active']]],layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#ffffff','line-width':['case',['==',['get','kind'],'active'],13,10],'line-opacity':0.94}});
- if(!nativeMap.getLayer('rutas-route-line'))nativeMap.addLayer({id:'rutas-route-line',type:'line',source:routeSourceId,filter:['==',['get','kind'],'route'],layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get','color'],'line-width':['get','width'],'line-opacity':['get','opacity']}});
- if(!nativeMap.getLayer('rutas-route-active'))nativeMap.addLayer({id:'rutas-route-active',type:'line',source:routeSourceId,filter:['==',['get','kind'],'active'],layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get','color'],'line-width':9,'line-opacity':1}});
- if(!nativeMap.getLayer('rutas-route-offpath'))nativeMap.addLayer({id:'rutas-route-offpath',type:'line',source:routeSourceId,filter:['==',['get','kind'],'offpath'],paint:{'line-color':'#f2b705','line-width':4,'line-dasharray':[2,2]}});
- if(!nativeMap.getLayer('rutas-route-stops'))nativeMap.addLayer({id:'rutas-route-stops',type:'circle',source:routeSourceId,filter:['==',['get','kind'],'stop'],paint:{'circle-radius':['get','radius'],'circle-color':['get','color'],'circle-stroke-color':'#fff','circle-stroke-width':3}});
- nativeMap.getSource(routeSourceId).setData({type:'FeatureCollection',features:routeFeatures});
+ if(!nativeMap.getSource(stopSourceId))nativeMap.addSource(stopSourceId,{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+ if(!nativeMap.getLayer('rutas-route-line'))nativeMap.addLayer({id:'rutas-route-line',type:'line',source:routeSourceId,layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['coalesce',['get','color'],'#d7191c'],'line-width':['coalesce',['get','width'],6],'line-opacity':['coalesce',['get','opacity'],1]}});
+ if(!nativeMap.getLayer('rutas-route-stops'))nativeMap.addLayer({id:'rutas-route-stops',type:'circle',source:stopSourceId,paint:{'circle-radius':['coalesce',['get','radius'],8],'circle-color':['coalesce',['get','color'],'#f2b705'],'circle-stroke-color':'#fff','circle-stroke-width':3}});
+ const lines=routeFeatures.filter(f=>f.geometry&&f.geometry.type==='LineString'&&Array.isArray(f.geometry.coordinates)&&f.geometry.coordinates.length>=2);
+ const points=routeFeatures.filter(f=>f.geometry&&f.geometry.type==='Point');
+ nativeMap.getSource(routeSourceId).setData({type:'FeatureCollection',features:lines});
+ nativeMap.getSource(stopSourceId).setData({type:'FeatureCollection',features:points});
  return true;
 }
 let routeFeatures=[];
-function setNativeRouteFeatures(features){routeFeatures=features;if(ensureRouteLayers())nativeMap.getSource(routeSourceId).setData({type:'FeatureCollection',features});}
-function clearNativeRoute(){routeFeatures=[];if(ensureRouteLayers())nativeMap.getSource(routeSourceId).setData({type:'FeatureCollection',features:[]});}
+function setNativeRouteFeatures(features){
+ routeFeatures=Array.isArray(features)?features:[];
+ ensureRouteLayers();
+}
+function clearNativeRoute(){setNativeRouteFeatures([]);}
 function routeLineFeature(id,coordinates,color,width,opacity,kind='route'){return{type:'Feature',properties:{id,kind,color,width,opacity},geometry:{type:'LineString',coordinates}};}
 function routeBounds(coordinates){const b=coordinates.reduce((a,c)=>({west:Math.min(a.west,c[0]),south:Math.min(a.south,c[1]),east:Math.max(a.east,c[0]),north:Math.max(a.north,c[1])}),{west:Infinity,south:Infinity,east:-Infinity,north:-Infinity});return[[b.west,b.south],[b.east,b.north]];}
 // Marcadores de paradas dibujados por MapLibre; MapLibre conserva por ahora edición/rutas heredadas.
