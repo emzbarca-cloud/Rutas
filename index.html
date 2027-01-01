@@ -310,8 +310,6 @@ function initStorage(){
       data={stops:saved.stops,cfg:{...data.cfg,...saved.cfg},times:{...data.times,...saved.times}};readFailed=false;
     }else if(!readFailed){idbPut('app-data',data)}
     if(trip&&!savedTrip)idbPut('trip',trip);
-    if(typeof render==='function')render();
-    if(typeof refresh==='function'&&!trip)refresh();else if(trip&&located().length>1)show(trip.back);
     return d;
   }).catch(e=>{idbError=true;updateOfflineStatus();say('IndexedDB no disponible; se mantiene el respaldo local. '+e.message)});
   updateOfflineStatus();
@@ -471,21 +469,23 @@ async function plan(q){
   const num=(v,d)=>+String(v).replace(',','.')||d,c=data.cfg;
   const body={locations:q.map((x,i)=>({lat:x.lat,lon:x.lng,...(!i&&Number.isFinite(x.heading)?{heading:Math.round(x.heading)}:{}),type:i&&i<q.length-1?'break_through':'break'})),costing:'bus',costing_options:{bus:{height:num(c.alt,2.8),width:num(c.anc,2.1),length:num(c.lar,6.7)}}};
   const t=(await get(trim(c.vh)+'/route?json='+encodeURIComponent(JSON.stringify(body)))).trip;
+  if(!t||!Array.isArray(t.legs)||t.legs.length!==q.length-1)throw new Error('Valhalla devolvió una ruta incompleta.');
   const legs=t.legs.map(l=>{
-    const shape=decode(l.shape);
+    const shape=decode(l.shape||'');
+    if(shape.length<2)throw new Error('Un tramo de Valhalla no contiene geometría suficiente.');
     const steps=(l.maneuvers||[]).map(m=>{
-      const a=Math.max(0,m.begin_shape_index||0),b=Math.min(shape.length-1,m.end_shape_index??a);
+      const a=Math.max(0,Math.min(shape.length-1,m.begin_shape_index||0));
+      const b=Math.max(a,Math.min(shape.length-1,m.end_shape_index??a));
       const coordinates=shape.slice(a,b+1);
-      const point=shape[a];
-      return{distance:(m.length||0)*1000,duration:m.time||0,name:m.instruction||'Continúa por la ruta',maneuver:{location:point},geometry:{coordinates:coordinates.length?coordinates:[point]}};
+      return{distance:(m.length||0)*1000,duration:m.time||0,name:m.instruction||'Continúa por la ruta',maneuver:{location:shape[a]},geometry:{coordinates:coordinates.length?coordinates:[shape[a]]}};
     });
-    return{distance:l.summary.length*1000,duration:l.summary.time,steps:steps.length?steps:[{name:'Continúa por la ruta',maneuver:{location:shape[0]},geometry:{coordinates:shape}}]};
+    return{distance:(l.summary?.length||0)*1000,duration:l.summary?.time||0,geometry:{type:'LineString',coordinates:shape},steps:steps.length?steps:[{name:'Continúa por la ruta',maneuver:{location:shape[0]},geometry:{coordinates:shape}}]};
   });
-  const all=legs.flatMap(l=>l.steps[0].geometry.coordinates);
-  const ends=[legs[0].steps[0].geometry.coordinates[0],...legs.map(l=>l.steps[0].geometry.coordinates.at(-1))];
-  return{waypoints:ends.map((e,i)=>({location:e,distance:map.distance([q[i].lat,q[i].lng],[e[1],e[0]])})),routes:[{distance:t.summary.length*1000,duration:t.summary.time,legs,geometry:{type:'LineString',coordinates:all}}]};
+  const all=[];
+  for(const leg of legs){const points=leg.geometry.coordinates;all.push(...(all.length&&points.length&&all[all.length-1][0]===points[0][0]&&all[all.length-1][1]===points[0][1]?points.slice(1):points));}
+  const ends=[legs[0].geometry.coordinates[0],...legs.map(l=>l.geometry.coordinates.at(-1))];
+  return{waypoints:ends.map((e,i)=>({location:e,distance:map.distance([q[i].lat,q[i].lng],[e[1],e[0]])})),routes:[{distance:(t.summary?.length||0)*1000,duration:t.summary?.time||0,legs,geometry:{type:'LineString',coordinates:all}}]};
 }
-const fmt=(m,s)=>`${(m/1000).toFixed(1)} km, ${Math.round(s/60)} min`;
 function stepText(step){
   if(step.name)return step.name;
   const m=step.maneuver||{},type=m.type||'';
@@ -516,9 +516,17 @@ async function show(back,quiet,pos,live){
     if(mine!==asked)return;
     clearRoute();
     const COL=['#d7191c','#1f62d0','#e66f00','#7b2fbe','#00875a','#c2187a','#007c91','#8d4a1e','#222222','#8a7a00'];
+    if(!r||!Array.isArray(r.legs)||r.legs.length!==q.length-1)throw new Error('El servidor devolvió una ruta sin todos sus tramos.');
+    const legCoordinates=leg=>{
+      const direct=leg.geometry&&leg.geometry.coordinates;
+      if(Array.isArray(direct)&&direct.length>=2)return direct;
+      return(leg.steps||[]).flatMap(st=>st.geometry&&Array.isArray(st.geometry.coordinates)?st.geometry.coordinates:[]);
+    };
     const seg=r.legs.map((leg,i)=>{
-      const color=COL[(i+base)%COL.length],pts=leg.steps.flatMap(st=>st.geometry.coordinates.map(c=>[c[1],c[0]]));
-      const line=L.polyline(pts,{color,weight:6}).bindTooltip(el('span',`${q[i].name} → ${q[i+1].name}`),{sticky:true}).addTo(lines);
+      const color=COL[(i+base)%COL.length],coordinates=legCoordinates(leg);
+      if(coordinates.length<2)throw new Error(`El tramo ${i+1} no contiene una línea dibujable.`);
+      const pts=coordinates.map(c=>[c[1],c[0]]);
+      const line=L.polyline(pts,{color,weight:6,lineCap:'round',lineJoin:'round'}).bindTooltip(el('span',`${q[i].name} → ${q[i+1].name}`),{sticky:true}).addTo(lines);
       return{line,color};
     });
     if(trip&&trip.back===back){
@@ -530,7 +538,7 @@ async function show(back,quiet,pos,live){
         for(let j=seg.length-1;j>=0;j--)if(j>=k+off-1&&stopLeft(k)){seg[j].line.setStyle({weight:j===k+off-1?9:4});seg[j].line.addTo(lines)}
         if(k+off&&stopLeft(k))seg[k+off-1].line.bringToFront();
         p.slice(k).forEach((st,n)=>{
-          const color=(seg[k+n+off-1]||seg[0]).color;
+          const color=(seg[Math.max(0,Math.min(seg.length-1,k+n+off-1))]||seg[0]).color;
           const tip=el('b',st.name);tip.style.color=color;
           L.circleMarker([st.lat,st.lng],{radius:n?7:11,color:'#fff',weight:3,fillColor:color,fillOpacity:1}).bindTooltip(tip,{permanent:true,direction:'top'}).addTo(lines);
         });
@@ -540,7 +548,7 @@ async function show(back,quiet,pos,live){
           cur.line.setStyle({color:'#9aa6a1',weight:5,opacity:.48});
           cur.activeLine=L.polyline(cur.fullPts,{color:routeColor,weight:7,opacity:.98,lineCap:'round',lineJoin:'round'}).addTo(lines);
         }
-        follow();
+        if(p[k])follow();else unfollow();
         if(p[k]&&!live){const l=k+off?seg[k+off-1].line.getBounds():L.latLngBounds([[p[k].lat,p[k].lng]]);map.fitBounds(l,{padding:[70,110],maxZoom:17})}
         $('cloud').hidden=false;navStop=p[k]||null;navManeuvers=(seg[k+off-1]&&r.legs[k+off-1]?r.legs[k+off-1].steps||[]:[]).filter(st=>st.maneuver&&Array.isArray(st.maneuver.location));navManeuverIndex=0;$('due').textContent=!p[k]?'Ruta completa':back?`Bajar en ${p[k].name}`:`Recoger en ${p[k].name}`;$('navBadge').textContent=!p[k]?'RECORRIDO FINALIZADO':back?'PRÓXIMA BAJADA':'PRÓXIMA RECOGIDA';$('navDistance').textContent='--';$('navHint').textContent=p[k]?(p[k].hora?'Hora programada: '+p[k].hora:'Sigue la línea de ruta marcada'):'Has completado todas las paradas.';
         const x=p[k];$('acts').hidden=false;$('ok').disabled=!x;$('undo').disabled=!trip.done.length;
@@ -845,7 +853,7 @@ function refresh(){
 }
 {
   const box=(id,title,...els)=>{const d=document.createElement('details');d.id=id;d.className='sub';d.append(el('summary',title),...els);return d};
-  const up=id=>$(id).parentElement,rowOf=id=>$(id).closest('.row');
+  const rowOf=id=>$(id).closest('.row');
   const add=box('addBox','＋ Agregar punto',rowOf('name'),$('manual'),rowOf('q'),$('results'));
   const route=box('routeBox','Ruta y horarios',rowOf('tIda'),rowOf('tVuelta'),rowOf('wait'),rowOf('pins'),rowOf('matrix'),$('detail'),$('table'));
   $('panel').prepend(add,$('summary'),route,$('list'));
@@ -921,11 +929,13 @@ $('deleteMaps').onclick=async()=>{
 };
 // Registro PWA con rutas relativas al subdirectorio /Rutas/.
 if('serviceWorker' in navigator&&location.protocol==='https:')window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{scope:'./'}).then(()=>say('Rutas EMZ lista. Los recursos se preparan para uso sin conexión.')).catch(e=>say('No se pudo registrar el modo offline: '+e.message)));
-initStorage();
-setBase();render();
-if(!trip)refresh();
-if(trip&&located().length>1)show(trip.back);
-updateOfflineStatus();
+setBase();
+initStorage().finally(()=>{
+  render();
+  if(!trip)refresh();
+  else if(located().length>1)show(trip.back);
+  updateOfflineStatus();
+});
 </script>
 </body>
 </html>
