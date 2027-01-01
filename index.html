@@ -571,12 +571,16 @@ async function plan(q){
   const legs=t.legs.map(l=>{
     const shape=decode(l.shape||'');
     if(shape.length<2||shape.some(p=>!Number.isFinite(p[0])||!Number.isFinite(p[1])))throw new Error('El trazado recibido contiene coordenadas incompletas.');
-    const steps=(l.maneuvers||[]).map(m=>{
-      const a=Math.max(0,m.begin_shape_index||0),b=Math.min(shape.length-1,m.end_shape_index??a);
+    const maneuvers=Array.isArray(l.maneuvers)?l.maneuvers:[];
+    const steps=maneuvers.map((m,i)=>{
+      const a=Math.max(0,Math.min(shape.length-2,Number(m.begin_shape_index)||0));
+      const nextIndex=i+1<maneuvers.length?Number(maneuvers[i+1].begin_shape_index):shape.length-1;
+      const b=Math.max(a+1,Math.min(shape.length-1,Number.isFinite(nextIndex)?nextIndex:shape.length-1));
       const coordinates=shape.slice(a,b+1),point=shape[a];
-      return{distance:(m.length||0)*1000,duration:m.time||0,name:m.instruction||'Continúa por la ruta',maneuver:{location:point},geometry:{coordinates:coordinates.length?coordinates:[point]}};
-    });
-    return{distance:(l.summary?.length||0)*1000,duration:l.summary?.time||0,steps:steps.length?steps:[{name:'Continúa por la ruta',maneuver:{location:shape[0]},geometry:{coordinates:shape}}],coordinates:shape};
+      return{distance:(m.length||0)*1000,duration:m.time||0,name:m.instruction||'Continúa por la ruta',maneuver:{location:point},geometry:{coordinates}};
+    }).filter(st=>st.geometry.coordinates.length>=2);
+    if(!steps.length)steps.push({name:'Continúa por la ruta',maneuver:{location:shape[0]},geometry:{coordinates:shape}});
+    return{distance:(l.summary?.length||0)*1000,duration:l.summary?.time||0,steps,coordinates:shape};
   });
   const all=legs.flatMap((l,i)=>i?l.coordinates.slice(1):l.coordinates);
   const ends=[legs[0].coordinates[0],...legs.map(l=>l.coordinates[l.coordinates.length-1])];
