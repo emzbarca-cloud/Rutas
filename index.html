@@ -634,6 +634,7 @@ async function show(back,quiet,pos,live){
       const stopLeft=k=>k<p.length;
       const next=()=>{
         let k=0;while(k<p.length&&trip.done.includes(p[k].id))k++;
+        renderNativeStopMarkers();
         clearNativeRoute();$('end').textContent='Terminar';$('start').hidden=true;
         const features=[];
         // Sin origen GPS, el primer tramo útil es parada 1 -> parada 2 (índice 0).
