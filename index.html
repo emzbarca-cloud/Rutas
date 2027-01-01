@@ -218,34 +218,6 @@ body:has(#cloud:not([hidden])) #offlineStatus{display:none}
   }
 }
 
-
-/* Menú principal inspirado en el panel de Google Maps: tarjetas y accesos claros. */
-#panel{z-index:1600;inset:0 auto 0 0;width:min(100%,520px);height:100dvh;max-height:none;border-radius:0 22px 22px 0;padding:calc(18px + env(safe-area-inset-top)) 16px calc(22px + env(safe-area-inset-bottom));background:#17191c;color:#f1f3f4;box-shadow:8px 0 32px #0006;overscroll-behavior:contain}
-#panel button,#panel input{background:#24272b;color:#f1f3f4;border-color:#3a3e43}
-#panel button.main{background:#087653;border-color:#087653;color:white}
-.mapsMenuHead{display:flex;align-items:center;justify-content:space-between;margin:2px 0 24px}
-.mapsBrand{display:flex;align-items:center;gap:14px}
-.mapsBrandIcon{display:grid;place-items:center;width:54px;height:54px;border-radius:50%;background:#b7d8ca;color:#123b2c;font-size:27px;font-weight:800}
-.mapsBrand strong,.mapsMenuItem strong,.mapsMenuSection strong{display:block;font-size:16px}
-.mapsBrand small,.mapsMenuItem small,.mapsMenuSection small{display:block;color:#b9c0c6;font-size:12px;margin-top:3px}
-.mapsClose{border:0!important;background:transparent!important;font-size:30px;min-width:44px}
-.mapsMenuGroup{margin-bottom:18px}
-.mapsGroupTitle{font-size:11px;letter-spacing:.12em;color:#aeb7bd;font-weight:800;margin:0 4px 9px}
-.mapsMenuCard,.mapsMenuSection{background:#050607;border:1px solid #292d31;border-radius:20px;padding:12px;margin-bottom:12px}
-.mapsMenuItem{display:flex;align-items:center;gap:13px;padding:7px 4px 12px}
-.mapsItemIcon{width:38px;height:38px;flex:none;display:grid;place-items:center;border-radius:50%;background:#202a26;color:#a9d8c2;font-size:22px}
-.mapsMenuCard .row{margin-bottom:8px}
-.mapsMenuSection{padding:0;overflow:hidden}
-.mapsMenuSection>summary{display:flex;align-items:center;gap:12px;min-height:70px;padding:12px;list-style:none;cursor:pointer}
-.mapsMenuSection>summary::-webkit-details-marker{display:none}
-.mapsMenuSection>summary:after{content:'›';margin-left:auto;font-size:25px;color:#aeb7bd;transform:rotate(90deg)}
-.mapsMenuSection[open]>summary:after{transform:rotate(-90deg)}
-.mapsMenuSection #offlineTools,.mapsSettings{padding:0 13px 14px}
-.mapsMenuSection p{color:#d1d6da}
-.mapsMenuFooter{display:flex;flex-direction:column;gap:3px;padding:14px 5px;color:#c4cbd0}
-.mapsMenuFooter small{color:#9ba4ab}
-@media(min-width:800px){#panel{top:0;left:0;right:auto;width:420px;max-height:none}}
-@media(max-width:600px){#panel{width:100vw;border-radius:0;padding-left:14px;padding-right:14px}}
 </style>
 </head>
 <body>
@@ -256,42 +228,40 @@ body:has(#cloud:not([hidden])) #offlineStatus{display:none}
 <div id="top"><p id="msg" role="status">Agrega una parada y toca «Colocar pin».</p><button class="main" id="menu" aria-expanded="false" aria-controls="panel">☰ Menú</button></div>
 <div class="row" id="editBar" hidden><button class="main" id="save">Guardar ubicación</button><button id="cancel">Cancelar</button></div>
 <div id="go"><div id="cloud" hidden><div class="navTop"><span id="navBadge">SIGUIENTE PARADA</span><b id="clock"></b></div><strong id="due"></strong><div class="navMetric"><b id="navDistance">--</b><span id="navDistanceLabel">hasta la parada</span></div><small id="navHint">Sigue la ruta marcada</small></div><div class="row" id="pick" hidden><button id="goIda">Ida</button><button id="goVuelta">Regreso</button></div><div class="row" id="acts" hidden><button class="main" id="ok" style="min-height:56px"></button><button id="undo">Deshacer</button><button id="end">Terminar</button></div><button class="main" id="start">▶ Iniciar ruta</button></div>
-<main id="panel" hidden aria-label="Menú principal">
-<header class="mapsMenuHead">
-  <div class="mapsBrand"><span class="mapsBrandIcon">R</span><div><strong>Rutas EMZ</strong><small>Tu espacio de recorridos</small></div></div>
-  <button id="closeMenu" class="mapsClose" aria-label="Cerrar menú">×</button>
-</header>
-<section class="mapsMenuGroup">
-  <div class="mapsGroupTitle">GESTIÓN DE RUTAS</div>
-  <div id="menuTools"></div>
+<main id="panel" hidden>
+<div class="row"><input id="name" placeholder="Nombre de la parada" aria-label="Nombre de la parada"><button class="main" id="add">Agregar parada</button><button id="coordBtn">Ingresar coordenadas</button></div>
+<div class="row" id="manual" hidden><input id="lat" inputmode="text" placeholder="Latitud" aria-label="Latitud"><input id="lng" inputmode="text" placeholder="Longitud" aria-label="Longitud"><button class="main" id="place">Colocar pin</button><button id="gps">Obtener ubicación GPS</button><button id="hide">Ocultar</button></div>
+<div class="row"><input id="q" placeholder="Parada, coordenadas o calle" aria-label="Buscar"><button id="search">Buscar</button></div>
+<div id="results" class="row"></div>
+<div class="row"><button id="pins">Ocultar pines</button><button id="fit">Ver todas</button><label><input type="checkbox" id="fromMe" style="min-height:0"> Salir desde mi ubicación</label></div>
+<div class="row"><label>Ida: llegar a las <input type="time" id="tIda"></label><button class="main" id="ida">Ver ida</button></div>
+<div class="row"><label>Regreso: llegar a las <input type="time" id="tVuelta"></label><button class="main" id="vuelta">Ver regreso</button></div>
+<div class="row"><label>Minutos de espera por parada <input type="number" id="wait" min="0" max="60" inputmode="numeric" style="width:5em"></label><button id="matrix">Tiempos entre paradas</button></div>
+<p id="summary"></p>
+<div class="wrap" id="detail"></div>
+<ol id="list"></ol>
+<pre id="table"></pre>
+<details>
+<summary>Configuración y respaldo</summary>
+<p>Teselas (mapa base)</p><div class="row"><input id="tiles" aria-label="URL de teselas"></div>
+<p>Atribución del mapa</p><div class="row"><input id="attr" aria-label="Atribución"></div>
+<p>Servidor de rutas OSRM</p><div class="row"><input id="osrm" aria-label="Servidor OSRM"></div>
+<p>Servidor de búsqueda (vacío = desactivado). Puedes usar https://nominatim.openstreetmap.org solo para pruebas y si aceptas su <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener">política</a>: máximo 1 consulta por segundo entre todos los usuarios, sin autocompletado, sin datos personales.</p><div class="row"><input id="geo" aria-label="Servidor de búsqueda"></div>
+<p>Rutas para la Transit: servidor Valhalla (vacío = usar OSRM de automóvil)</p><div class="row"><input id="vh" aria-label="Servidor Valhalla"></div>
+<p>Medidas en metros: alto, ancho y largo</p><div class="row"><input id="alt" inputmode="decimal" aria-label="Alto"><input id="anc" inputmode="decimal" aria-label="Ancho"><input id="lar" inputmode="decimal" aria-label="Largo"></div>
+<div class="row"><button id="apply">Guardar configuración</button><button id="exp">Exportar respaldo</button><label>Importar respaldo <input type="file" id="imp" accept=".json"></label></div>
+<section id="offlineTools">
+<strong>Modo sin conexión</strong>
+<div class="row"><label>Mapa vectorial local (.pmtiles) <input id="pmtilesFile" type="file" accept=".pmtiles,application/octet-stream"></label><button id="removeVectorMap">Quitar mapa vectorial</button></div><p id="vectorMapStatus" role="status">No hay un mapa vectorial local cargado. Importa un archivo PMTiles regional.</p>
+<p><small>Los puntos y configuraciones se guardan localmente. Para descargar mapas, configura un proveedor que autorice expresamente el almacenamiento offline.</small></p>
+<div class="row"><label>Zoom mínimo <input id="offlineMinZoom" type="number" min="1" max="18" value="12" style="width:5em"></label><label>Zoom máximo <input id="offlineMaxZoom" type="number" min="1" max="19" value="15" style="width:5em"></label></div>
+<div class="row"><button id="estimateMap">Estimar zona visible</button><button class="main" id="downloadMap">Descargar mapa</button><button id="pauseMap" hidden>Pausar</button><button id="cancelMap" hidden>Detener</button></div>
+<p id="mapEstimate" role="status">Mueve y ajusta el mapa a la zona que quieras guardar; después estima y descarga.</p>
+<div class="row"><button id="listMaps">Actualizar mapas guardados</button><button id="deleteMaps">Eliminar mapas offline</button></div>
+<div id="mapPacks" aria-live="polite"></div><p id="storageUsage"><small>Calculando almacenamiento…</small></p>
+<p><small>OpenStreetMap estándar no permite descargas masivas ni uso offline desde su servidor público. No se habilitan descargas para tile.openstreetmap.org. La descarga requiere un proveedor compatible con CORS y permiso explícito para almacenamiento offline.</small></p>
 </section>
-<details class="mapsMenuSection">
-  <summary><span class="mapsItemIcon">☁</span><span><strong>Mapas sin conexión</strong><small>Descargas y almacenamiento local</small></span></summary>
-  <section id="offlineTools">
-    <strong>Modo sin conexión</strong>
-    <div class="row"><label>Mapa vectorial local (.pmtiles) <input id="pmtilesFile" type="file" accept=".pmtiles,application/octet-stream"></label><button id="removeVectorMap">Quitar mapa vectorial</button></div><p id="vectorMapStatus" role="status">No hay un mapa vectorial local cargado. Importa un archivo PMTiles regional.</p>
-    <p><small>Los puntos y configuraciones se guardan localmente. Para descargar mapas, configura un proveedor que autorice expresamente el almacenamiento offline.</small></p>
-    <div class="row"><label>Zoom mínimo <input id="offlineMinZoom" type="number" min="1" max="18" value="12" style="width:5em"></label><label>Zoom máximo <input id="offlineMaxZoom" type="number" min="1" max="19" value="15" style="width:5em"></label></div>
-    <div class="row"><button id="estimateMap">Estimar zona visible</button><button class="main" id="downloadMap">Descargar mapa</button><button id="pauseMap" hidden>Pausar</button><button id="cancelMap" hidden>Detener</button></div>
-    <p id="mapEstimate" role="status">Mueve y ajusta el mapa a la zona que quieras guardar; después estima y descarga.</p>
-    <div class="row"><button id="listMaps">Actualizar mapas guardados</button><button id="deleteMaps">Eliminar mapas offline</button></div>
-    <div id="mapPacks" aria-live="polite"></div><p id="storageUsage"><small>Calculando almacenamiento…</small></p>
-    <p><small>OpenStreetMap estándar no permite descargas masivas ni uso offline desde su servidor público. La descarga requiere un proveedor compatible con CORS y permiso explícito.</small></p>
-  </section>
 </details>
-<details class="mapsMenuSection">
-  <summary><span class="mapsItemIcon">⚙</span><span><strong>Ajustes y respaldo</strong><small>Configuración, importar y exportar datos</small></span></summary>
-  <div class="mapsSettings">
-    <p>Teselas (mapa base)</p><div class="row"><input id="tiles" aria-label="URL de teselas"></div>
-    <p>Atribución del mapa</p><div class="row"><input id="attr" aria-label="Atribución"></div>
-    <p>Servidor de rutas OSRM</p><div class="row"><input id="osrm" aria-label="Servidor OSRM"></div>
-    <p>Servidor de búsqueda (vacío = desactivado). Puedes usar Nominatim solo para pruebas y respetando su <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener">política</a>.</p><div class="row"><input id="geo" aria-label="Servidor de búsqueda"></div>
-    <p>Servidor Valhalla (vacío = usar OSRM)</p><div class="row"><input id="vh" aria-label="Servidor Valhalla"></div>
-    <p>Medidas en metros: alto, ancho y largo</p><div class="row"><input id="alt" inputmode="decimal" aria-label="Alto"><input id="anc" inputmode="decimal" aria-label="Ancho"><input id="lar" inputmode="decimal" aria-label="Largo"></div>
-    <div class="row"><button id="apply">Guardar configuración</button><button id="exp">Exportar respaldo</button><label>Importar respaldo <input type="file" id="imp" accept=".json"></label></div>
-  </div>
-</details>
-<div class="mapsMenuFooter"><span>Rutas EMZ</span><small>Gestión de recorridos</small></div>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://unpkg.com/leaflet-rotate@0.6.2/dist/leaflet-rotate.js"></script>
@@ -426,8 +396,6 @@ let editing=null,draft=null;
 
 function clearRoute(){lines.clearLayers();$('summary').textContent='';$('detail').replaceChildren();$('acts').hidden=true;$('cloud').hidden=true;$('start').hidden=false;if($('pins').textContent==='Ocultar pines')cluster.addTo(map);$('table').textContent=''}
 function menu(open){$('panel').hidden=!open;$('menu').setAttribute('aria-expanded',open)}
-$('closeMenu').onclick=()=>menu(false);
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('panel').hidden)menu(false)});
 $('menu').onclick=()=>menu($('panel').hidden);
 function stopEdit(){if(draft)draft.remove();draft=editing=null;$('editBar').hidden=true;render()}
 function setDraft(ll){
@@ -888,7 +856,7 @@ function refresh(){
   const rowOf=id=>$(id).closest('.row');
   const add=box('addBox','＋ Agregar punto',rowOf('name'),$('manual'),rowOf('q'),$('results'));
   const route=box('routeBox','Ruta y horarios',rowOf('tIda'),rowOf('tVuelta'),rowOf('wait'),rowOf('pins'),rowOf('matrix'),$('detail'),$('table'));
-  $('menuTools').append(add,$('summary'),route,$('list'));
+  $('panel').prepend(add,$('summary'),route,$('list'));
 }
 // Paquetes cartográficos: descarga explícita únicamente desde proveedores autorizados.
 function tileXY(lat,lon,z){const n=2**z,rad=lat*Math.PI/180;return{x:Math.floor((lon+180)/360*n),y:Math.floor((1-Math.asinh(Math.tan(rad))/Math.PI)/2*n)}}
