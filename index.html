@@ -963,13 +963,7 @@ function refresh(){
   if(located().length<2){if(!trip){last=null;clearRoute()}else say('Marca al menos 2 puntos para recalcular.');return}
   show(trip?trip.back:!!last,true);
 }
-{
-  const box=(id,title,...els)=>{const d=document.createElement('details');d.id=id;d.className='sub';d.append(el('summary',title),...els);return d};
-  const up=id=>$(id).parentElement,rowOf=id=>$(id).closest('.row');
-  const add=box('addBox','＋ Agregar punto',rowOf('name'),$('manual'),rowOf('q'),$('results'));
-  const route=box('routeBox','Ruta y horarios',rowOf('tIda'),rowOf('tVuelta'),rowOf('wait'),rowOf('pins'),rowOf('matrix'),$('detail'),$('table'));
-  $('panel').prepend(add,$('summary'),route,$('list'));
-}
+// Los controles permanecen dentro de sus secciones nuevas; no se vuelven a insertar en el panel raíz.
 // Paquetes cartográficos: descarga explícita únicamente desde proveedores autorizados.
 function tileXY(lat,lon,z){const n=2**z,rad=lat*Math.PI/180;return{x:Math.floor((lon+180)/360*n),y:Math.floor((1-Math.asinh(Math.tan(rad))/Math.PI)/2*n)}}
 function tilesForBounds(bounds,z){const nw=tileXY(bounds.getNorth(),bounds.getWest(),z),se=tileXY(bounds.getSouth(),bounds.getEast(),z),out=[];for(let x=nw.x;x<=se.x;x++)for(let y=nw.y;y<=se.y;y++)out.push({x,y,z});return out}
