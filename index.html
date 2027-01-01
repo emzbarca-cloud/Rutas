@@ -621,12 +621,13 @@ async function show(back,quiet,pos,live){
     try{if(!navigator.onLine)throw new Error('offline');j=await plan(q);saveRoute(cacheKey,j)}
     catch(networkError){j=await getSavedRoute(cacheKey);if(!j)throw new Error(navigator.onLine?'No se pudo conectar al servidor y no existe un recorrido guardado para estos puntos.':'Sin conexión: no existe un recorrido previamente calculado para estos puntos.');say('Mostrando recorrido previamente guardado; no se ha recalculado.');}
     if(!j||!Array.isArray(j.routes)||!j.routes[0]||!Array.isArray(j.routes[0].legs)||j.routes[0].legs.length!==q.length-1)throw new Error('El servidor devolvió una ruta incompleta; revisa los puntos y vuelve a calcular.');
-    if(j.routes[0].legs.some(leg=>!Array.isArray(leg.steps)||!leg.steps.some(step=>Array.isArray(step.geometry?.coordinates)&&step.geometry.coordinates.length>=2)))throw new Error('Uno de los tramos no contiene un trazado válido.');
+    const validLine=c=>Array.isArray(c)&&c.length>=2&&c.every(p=>Array.isArray(p)&&Number.isFinite(p[0])&&Number.isFinite(p[1]));
+    if(!validLine(j.routes[0].geometry?.coordinates)&&!j.routes[0].legs.every(leg=>validLine(leg.coordinates)||Array.isArray(leg.steps)&&leg.steps.some(step=>validLine(step.geometry?.coordinates))))throw new Error('El servidor no devolvió geometría de ruta válida.');
     const r=j.routes[0];
     if(mine!==asked)return;
     clearRoute();
     const COL=['#d7191c','#1f62d0','#e66f00','#7b2fbe','#00875a','#c2187a','#007c91','#8d4a1e','#222222','#8a7a00'];
-    const seg=r.legs.map((leg,i)=>({color:COL[(i+base)%COL.length],coordinates:Array.isArray(leg.coordinates)&&leg.coordinates.length>=2?leg.coordinates:leg.steps.flatMap(st=>st.geometry.coordinates)}));
+    const seg=r.legs.map((leg,i)=>{const steps=Array.isArray(leg.steps)?leg.steps.flatMap(st=>validLine(st.geometry?.coordinates)?st.geometry.coordinates:[]):[];const coordinates=validLine(leg.coordinates)?leg.coordinates:validLine(steps)?steps: r.geometry.coordinates;return{color:COL[(i+base)%COL.length],coordinates};});
     const routeFeaturesBase=seg.map((part,i)=>routeLineFeature('leg-'+i,part.coordinates,part.color,6,1));
     setNativeRouteFeatures(routeFeaturesBase);
     if(trip&&trip.back===back){
@@ -1048,7 +1049,7 @@ $('deleteMaps').onclick=async()=>{
 // Registro PWA con rutas relativas al subdirectorio /Rutas/.
 if('serviceWorker' in navigator&&location.protocol==='https:')window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{scope:'./'}).then(()=>say('Rutas EMZ lista. Los recursos se preparan para uso sin conexión.')).catch(e=>say('No se pudo registrar el modo offline: '+e.message)));
 initStorage();
-setBase();render();
+render();
 if(!trip)refresh();
 if(trip&&located().length>1)show(trip.back);
 updateOfflineStatus();
