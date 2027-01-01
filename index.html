@@ -695,7 +695,9 @@ function follow(){
     if(!trip)return unfollow();
     const {latitude:lat,longitude:lng,accuracy:acc,heading,speed}=g.coords,ll=[lat,lng];
     updateGpsVisual(ll,acc);
-    updateHeadingGps(ll,heading,speed,acc);updateRouteProgress(ll,acc);
+    updateHeadingGps(ll,heading,speed,acc);
+    updateNavigationCamera(ll);
+    updateRouteProgress(ll,acc);
     if(navStop&&acc<=60){
       while(navManeuverIndex<navManeuvers.length-1){
         const loc=navManeuvers[navManeuverIndex].maneuver.location;
@@ -845,16 +847,9 @@ function animateNavigationFrame(now){
     const d=((navBearingTo-navBearingFrom+540)%360)-180;
     navDisplayedBearing=(navBearingFrom+d*eased+360)%360;
   }
-  const bearing=headingMode&&navDisplayedBearing!==null?-navDisplayedBearing:0;
-  // Solo mueve el símbolo; evita reconstruir el polígono GPS de 49 vértices a 60 FPS.
+  // La cámara se anima internamente con MapLibre al recibir cada fix GPS.
+  // Aquí solo interpolamos el símbolo del vehículo, sin forzar un render de cámara por frame.
   updateGpsMap([lat,lng],gpsVisualAccuracy,navDisplayedBearing||0,false);
-  // Cámara, posición y rumbo se actualizan en el mismo frame para evitar animaciones que compiten.
-  if(followCamera&&nativeMap){
-    const offsetY=Math.round(nativeMap.getContainer().clientHeight*.12);
-    nativeMap.jumpTo({center:[lng,lat],bearing,offset:[0,-offsetY]});
-  }else if(headingMode&&nativeMap){
-    nativeMap.setBearing(bearing);
-  }
   const bearingPending=headingMode&&navBearingTo!==null&&Math.abs(((navBearingTo-navDisplayedBearing+540)%360)-180)>.4;
   if(t<1||bearingPending){
     navFrame=requestAnimationFrame(animateNavigationFrame);
@@ -878,6 +873,16 @@ function setHeadingMode(on){
   }
 }
 $('headingMode').onclick=()=>setHeadingMode(!headingMode);
+function updateNavigationCamera(ll){
+  if(!followCamera||!nativeMap)return;
+  const now=performance.now(),elapsed=navCameraLastFixAt?now-navCameraLastFixAt:650;
+  navCameraLastFixAt=now;
+  const duration=Math.max(300,Math.min(850,elapsed||650));
+  const bearing=headingMode&&navBearingTo!==null?-navBearingTo:0;
+  const offsetY=Math.round(nativeMap.getContainer().clientHeight*.12);
+  // Una sola transición nativa por actualización GPS: centro y rumbo viajan juntos.
+  nativeMap.easeTo({center:[ll[1],ll[0]],bearing,offset:[0,-offsetY],duration,essential:true});
+}
 function updateHeadingGps(ll,heading,speed,acc){
   if(!headingMode||acc>55)return;
   const now=Date.now(),gpsValid=Number.isFinite(heading)&&heading>=0&&Number.isFinite(speed)&&speed>1.2;
