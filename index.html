@@ -626,7 +626,7 @@ async function show(back,quiet,pos,live){
     if(mine!==asked)return;
     clearRoute();
     const COL=['#d7191c','#1f62d0','#e66f00','#7b2fbe','#00875a','#c2187a','#007c91','#8d4a1e','#222222','#8a7a00'];
-    const seg=r.legs.map((leg,i)=>({color:COL[(i+base)%COL.length],coordinates:leg.steps.flatMap(st=>st.geometry.coordinates)}));
+    const seg=r.legs.map((leg,i)=>({color:COL[(i+base)%COL.length],coordinates:Array.isArray(leg.coordinates)&&leg.coordinates.length>=2?leg.coordinates:leg.steps.flatMap(st=>st.geometry.coordinates)}));
     const routeFeaturesBase=seg.map((part,i)=>routeLineFeature('leg-'+i,part.coordinates,part.color,6,1));
     setNativeRouteFeatures(routeFeaturesBase);
     if(trip&&trip.back===back){
@@ -679,7 +679,7 @@ async function show(back,quiet,pos,live){
     });
     $('detail').append(tb);
     if(moved.length)$('summary').textContent+=` La ruta llega solo al camino más cercano en: ${moved.join(', ')}. El pin no cambió.`;
-    if(!(trip&&trip.back===back)){const coords=q.map(x=>[x.lng,x.lat]);nativeMap.fitBounds(routeBounds(coords),{padding:30})}
+    if(!(trip&&trip.back===back)){const coords=seg.flatMap(part=>part.coordinates);if(coords.length>=2)nativeMap.fitBounds(routeBounds(coords),{padding:{top:90,bottom:90,left:70,right:70},maxZoom:17});}
     const miss=data.stops.length-p.length;
     if(start!==null&&t)start=`Inicia la ruta aprox. a las ${hhmm(start)}.`;else start='Escribe en el menú la hora de llegada para saber cuándo iniciar.';
     say(trip&&trip.back===back?'Ruta en curso.':`${start} ${$('summary').textContent}`+(miss?` Quedaron fuera ${miss} paradas sin pin.`:''));
