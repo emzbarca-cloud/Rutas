@@ -572,7 +572,7 @@ function decode(t){const out=[];let i=0,c=[0,0];while(i<t.length){for(let d=0;d<
 async function plan(q){
   if(!data.cfg.vh)return osrm(`/route/v1/driving/${coords(q)}?overview=full&geometries=geojson&steps=true`);
   const num=(v,d)=>+String(v).replace(',','.')||d,c=data.cfg;
-  const body={locations:q.map((x,i)=>({lat:x.lat,lon:x.lng,...(!i&&Number.isFinite(x.heading)?{heading:Math.round(x.heading)}:{}),type:i&&i<q.length-1?'break_through':'break'})),costing:'bus',costing_options:{bus:{height:num(c.alt,2.8),width:num(c.anc,2.1),length:num(c.lar,6.7)}}};
+  const body={locations:q.map((x,i)=>({lat:x.lat,lon:x.lng,...(!i&&Number.isFinite(x.heading)?{heading:Math.round(x.heading)}:{}),type:i&&i<q.length-1?'break_through':'break'})),costing:'truck',costing_options:{truck:{height:num(c.alt,2.8),width:num(c.anc,2.1),length:num(c.lar,6.7)}},language:'es',units:'kilometers',directions_type:'instructions'};
   const t=(await get(trim(c.vh)+'/route?json='+encodeURIComponent(JSON.stringify(body)))).trip;
   if(!t||!Array.isArray(t.legs)||t.legs.length!==q.length-1)throw new Error('El servidor no devolvió un tramo válido entre cada par de puntos.');
   const legs=t.legs.map(l=>{
