@@ -263,21 +263,7 @@ body:has(#cloud:not([hidden])) #offlineStatus{display:none}
 </header>
 <section class="mapsMenuGroup">
   <div class="mapsGroupTitle">GESTIÓN DE RUTAS</div>
-  <div class="mapsMenuCard">
-    <div class="mapsMenuItem"><span class="mapsItemIcon">⌖</span><div><strong>Agregar y buscar paradas</strong><small>Ubicaciones, coordenadas y búsqueda</small></div></div>
-    <div class="row"><input id="name" placeholder="Nombre de la parada" aria-label="Nombre de la parada"><button class="main" id="add">Agregar parada</button><button id="coordBtn">Ingresar coordenadas</button></div>
-    <div class="row" id="manual" hidden><input id="lat" inputmode="text" placeholder="Latitud" aria-label="Latitud"><input id="lng" inputmode="text" placeholder="Longitud" aria-label="Longitud"><button class="main" id="place">Colocar pin</button><button id="gps">Obtener ubicación GPS</button><button id="hide">Ocultar</button></div>
-    <div class="row"><input id="q" placeholder="Parada, coordenadas o calle" aria-label="Buscar"><button id="search">Buscar</button></div>
-    <div id="results" class="row"></div>
-    <div class="row"><button id="pins">Ocultar pines</button><button id="fit">Ver todas</button><label><input type="checkbox" id="fromMe" style="min-height:0"> Salir desde mi ubicación</label></div>
-  </div>
-  <div class="mapsMenuCard">
-    <div class="mapsMenuItem"><span class="mapsItemIcon">↗</span><div><strong>Tus rutas y horarios</strong><small>Calcula ida, regreso y tiempos entre paradas</small></div></div>
-    <div class="row"><label>Ida: llegar a las <input type="time" id="tIda"></label><button class="main" id="ida">Ver ida</button></div>
-    <div class="row"><label>Regreso: llegar a las <input type="time" id="tVuelta"></label><button class="main" id="vuelta">Ver regreso</button></div>
-    <div class="row"><label>Minutos de espera por parada <input type="number" id="wait" min="0" max="60" inputmode="numeric" style="width:5em"></label><button id="matrix">Tiempos entre paradas</button></div>
-    <p id="summary"></p><div class="wrap" id="detail"></div><ol id="list"></ol><pre id="table"></pre>
-  </div>
+  <div id="menuTools"></div>
 </section>
 <details class="mapsMenuSection">
   <summary><span class="mapsItemIcon">☁</span><span><strong>Mapas sin conexión</strong><small>Descargas y almacenamiento local</small></span></summary>
@@ -902,7 +888,7 @@ function refresh(){
   const rowOf=id=>$(id).closest('.row');
   const add=box('addBox','＋ Agregar punto',rowOf('name'),$('manual'),rowOf('q'),$('results'));
   const route=box('routeBox','Ruta y horarios',rowOf('tIda'),rowOf('tVuelta'),rowOf('wait'),rowOf('pins'),rowOf('matrix'),$('detail'),$('table'));
-  $('panel').prepend(add,$('summary'),route,$('list'));
+  $('menuTools').append(add,$('summary'),route,$('list'));
 }
 // Paquetes cartográficos: descarga explícita únicamente desde proveedores autorizados.
 function tileXY(lat,lon,z){const n=2**z,rad=lat*Math.PI/180;return{x:Math.floor((lon+180)/360*n),y:Math.floor((1-Math.asinh(Math.tan(rad))/Math.PI)/2*n)}}
