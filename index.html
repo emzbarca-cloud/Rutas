@@ -805,7 +805,8 @@ let navPosFrom=null,navPosTo=null,navBearingFrom=null,navBearingTo=null,navDispl
 let followCamera=true,lastGpsSpeed=0,gpsVisualPoint=null,gpsVisualAccuracy=0;
 function gpsCircleFeature(ll,accuracy){const coords=[],lat=ll[0]*Math.PI/180,meters=Math.max(1,accuracy),earth=6378137;for(let i=0;i<=48;i++){const a=i*Math.PI/24,dy=meters*Math.cos(a)/earth,dx=meters*Math.sin(a)/(earth*Math.cos(lat));coords.push([ll[1]+dx*180/Math.PI,ll[0]+dy*180/Math.PI]);}return{type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:[coords]}};}
 function ensureGpsLayers(){if(!nativeMap.isStyleLoaded())return false;if(!nativeMap.getSource('rutas-gps-accuracy'))nativeMap.addSource('rutas-gps-accuracy',{type:'geojson',data:{type:'FeatureCollection',features:[]}});if(!nativeMap.getLayer('rutas-gps-accuracy-fill'))nativeMap.addLayer({id:'rutas-gps-accuracy-fill',type:'fill',source:'rutas-gps-accuracy',paint:{'fill-color':'#1677ff','fill-opacity':.035}});if(!nativeMap.getLayer('rutas-gps-accuracy-line'))nativeMap.addLayer({id:'rutas-gps-accuracy-line',type:'line',source:'rutas-gps-accuracy',paint:{'line-color':'#1677ff','line-width':.75,'line-opacity':.16}});if(!nativeMap.getSource('rutas-gps-position'))nativeMap.addSource('rutas-gps-position',{type:'geojson',data:{type:'FeatureCollection',features:[]}});if(!nativeMap.getLayer('rutas-gps-position'))nativeMap.addLayer({id:'rutas-gps-position',type:'symbol',source:'rutas-gps-position',layout:{'text-field':'▲','text-size':27,'text-allow-overlap':true,'text-ignore-placement':true,'text-rotation-alignment':'map','text-rotate':['get','bearing']},paint:{'text-color':'#1677ff','text-halo-color':'#fff','text-halo-width':2.5}});return true;}
-function updateGpsMap(ll,accuracy,bearing=0){gpsVisualPoint=ll;gpsVisualAccuracy=accuracy;if(!ensureGpsLayers())return;nativeMap.getSource('rutas-gps-accuracy').setData({type:'FeatureCollection',features:[gpsCircleFeature(ll,accuracy)]});nativeMap.getSource('rutas-gps-position').setData({type:'FeatureCollection',features:[{type:'Feature',properties:{bearing},geometry:{type:'Point',coordinates:[ll[1],ll[0]]}}]});}
+function updateGpsMap(ll,accuracy,bearing=0,refreshAccuracy=true){gpsVisualPoint=ll;gpsVisualAccuracy=accuracy;if(!ensureGpsLayers())return;if(refreshAccuracy)nativeMap.getSource('rutas-gps-accuracy').setData({type:'FeatureCollection',features:[gpsCircleFeature(ll,accuracy)]});nativeMap.getSource('rutas-gps-position').setData({type:'FeatureCollection',features:[{type:'Feature',properties:{bearing},geometry:{type:'Point',coordinates:[ll[1],ll[0]]}}]});}
+function updateGpsAccuracy(ll,accuracy){gpsVisualAccuracy=accuracy;if(!ensureGpsLayers())return;nativeMap.getSource('rutas-gps-accuracy').setData({type:'FeatureCollection',features:[gpsCircleFeature(ll,accuracy)]});}
 nativeMap.on('style.load',()=>{if(gpsVisualPoint)updateGpsMap(gpsVisualPoint,gpsVisualAccuracy,navDisplayedBearing||0)});
 function updateGpsVisual(ll,acc){
   const now=performance.now(),wallNow=Date.now(),target={lat:+ll[0],lng:+ll[1]};
@@ -816,7 +817,9 @@ function updateGpsVisual(ll,acc){
     navPosFrom=snap?target:previous;navPosTo=target;navFrameStart=now;
     navDuration=snap?1:Math.max(300,Math.min(1500,elapsed||700));navLastFixAt=wallNow;
   }
-  // El marcador se actualiza dentro del mismo ciclo que anima la cámara.
+  // El área de precisión se recalcula solo al recibir un fix GPS, no en cada frame.
+  updateGpsAccuracy([target.lat,target.lng],acc);
+  // El marcador se interpola dentro del ciclo de cámara.
   if(!navFrame)navFrame=requestAnimationFrame(animateNavigationFrame);
 }
 function geoDistanceMeters(a,b){const r=Math.PI/180,lat1=a[0]*r,lat2=b[0]*r,dlat=(b[0]-a[0])*r,dlng=(b[1]-a[1])*r,h=Math.sin(dlat/2)**2+Math.cos(lat1)*Math.cos(lat2)*Math.sin(dlng/2)**2;return 6371008.8*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h));}
@@ -843,7 +846,8 @@ function animateNavigationFrame(now){
     navDisplayedBearing=(navBearingFrom+d*eased+360)%360;
   }
   const bearing=headingMode&&navDisplayedBearing!==null?-navDisplayedBearing:0;
-  updateGpsMap([lat,lng],gpsVisualAccuracy,navDisplayedBearing||0);
+  // Solo mueve el símbolo; evita reconstruir el polígono GPS de 49 vértices a 60 FPS.
+  updateGpsMap([lat,lng],gpsVisualAccuracy,navDisplayedBearing||0,false);
   // Cámara, posición y rumbo se actualizan en el mismo frame para evitar animaciones que compiten.
   if(followCamera&&nativeMap){
     const offsetY=Math.round(nativeMap.getContainer().clientHeight*.12);
