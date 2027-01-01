@@ -273,8 +273,11 @@ const $=id=>document.getElementById(id), KEY='paradas-v1';
 const say=t=>$('msg').textContent=t;
 let data={stops:[],cfg:{tiles:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',attr:'© colaboradores de OpenStreetMap',osrm:'https://router.project-osrm.org',geo:'',vh:'https://valhalla1.openstreetmap.de',alt:'2.8',anc:'2.1',lar:'6.7'}};
 const valid=s=>s&&typeof s.name==='string'&&(s.lat===null&&s.lng===null||Number.isFinite(s.lat)&&Number.isFinite(s.lng)&&Math.abs(s.lat)<=90&&Math.abs(s.lng)<=180);
+const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+// Asigna id a paradas sin él y descarta solo duplicados reales (mismo id, nombre y pin).
+function fixIds(stops){const seen=new Map();return stops.filter(s=>{const prev=s.id&&seen.get(s.id);if(prev){if(prev.name===s.name&&prev.lat===s.lat&&prev.lng===s.lng)return false;s.id=newId()}if(!s.id)s.id=newId();seen.set(s.id,s);return true})}
 let readFailed=false,localDataLoaded=false;
-try{const raw=localStorage.getItem(KEY);if(raw){const d=JSON.parse(raw);if(!d.stops.every(valid))throw 0;data={stops:d.stops,cfg:{...data.cfg,...d.cfg},times:{...d.times}};localDataLoaded=true}}
+try{const raw=localStorage.getItem(KEY);if(raw){const d=JSON.parse(raw);if(!d.stops.every(valid))throw 0;data={stops:fixIds(d.stops),cfg:{...data.cfg,...d.cfg},times:{...d.times}};localDataLoaded=true}}
 catch{readFailed=true;say('No se pudieron leer los datos guardados. No se sobrescribirán; importa un respaldo.')}
 function persist(){
   if(readFailed)return false;
@@ -307,7 +310,11 @@ function initStorage(){
     const savedTrip=await idbGet('trip');if(!trip&&savedTrip&&Array.isArray(savedTrip.done))trip=savedTrip;
     if(saved&&saved.stops&&Array.isArray(saved.stops)&&saved.stops.every(valid)&&(!localDataLoaded||readFailed)){
       // Recuperar desde IDB si localStorage no existe o no pudo leerse; nunca pisar datos locales válidos.
-      data={stops:saved.stops,cfg:{...data.cfg,...saved.cfg},times:{...data.times,...saved.times}};readFailed=false;
+      data={stops:fixIds(saved.stops),cfg:{...data.cfg,...saved.cfg},times:{...data.times,...saved.times}};readFailed=false;
+      // Reflejar lo recuperado en los campos para no sobrescribirlo con valores por defecto.
+      for(const k in data.cfg)if($(k))$(k).value=data.cfg[k];
+      for(const k in data.times)if($(k))$(k).value=data.times[k];
+      if(!vectorBase)setBase();
     }else if(!readFailed){idbPut('app-data',data)}
     if(trip&&!savedTrip)idbPut('trip',trip);
     return d;
@@ -467,7 +474,7 @@ function decode(t){const out=[];let i=0,c=[0,0];while(i<t.length){for(let d=0;d<
 async function plan(q){
   if(!data.cfg.vh)return osrm(`/route/v1/driving/${coords(q)}?overview=full&geometries=geojson&steps=true`);
   const num=(v,d)=>+String(v).replace(',','.')||d,c=data.cfg;
-  const body={locations:q.map((x,i)=>({lat:x.lat,lon:x.lng,...(!i&&Number.isFinite(x.heading)?{heading:Math.round(x.heading)}:{}),type:i&&i<q.length-1?'break_through':'break'})),costing:'bus',costing_options:{bus:{height:num(c.alt,2.8),width:num(c.anc,2.1),length:num(c.lar,6.7)}}};
+  const body={locations:q.map((x,i)=>({lat:x.lat,lon:x.lng,...(!i&&Number.isFinite(x.heading)?{heading:Math.round(x.heading)}:{}),type:i&&i<q.length-1?'break_through':'break'})),costing:'bus',directions_options:{language:'es-ES'},costing_options:{bus:{height:num(c.alt,2.8),width:num(c.anc,2.1),length:num(c.lar,6.7)}}};
   const t=(await get(trim(c.vh)+'/route?json='+encodeURIComponent(JSON.stringify(body)))).trip;
   if(!t||!Array.isArray(t.legs)||t.legs.length!==q.length-1)throw new Error('Valhalla devolvió una ruta incompleta.');
   const legs=t.legs.map(l=>{
@@ -487,12 +494,15 @@ async function plan(q){
   return{waypoints:ends.map((e,i)=>({location:e,distance:map.distance([q[i].lat,q[i].lng],[e[1],e[0]])})),routes:[{distance:(t.summary?.length||0)*1000,duration:t.summary?.time||0,legs,geometry:{type:'LineString',coordinates:all}}]};
 }
 function stepText(step){
-  if(step.name)return step.name;
-  const m=step.maneuver||{},type=m.type||'';
-  const mod=(m.modifier||'').replace(/-/g,' ');
-  const street=step.name||'';
-  const action=({turn:'Gira','new name':'Continúa',merge:'Incorpórate',fork:'Mantente','on ramp':'Toma la incorporación','off ramp':'Toma la salida',roundabout:'Entra a la glorieta',rotary:'Entra a la glorieta',depart:'Inicia',arrive:'Has llegado'})[type]||'Continúa';
-  return [action,mod,street].filter(Boolean).join(' ').trim();
+  const m=step.maneuver||{},name=step.name||'';
+  // Valhalla no trae tipo: su «name» ya es la indicación completa.
+  if(!m.type)return name||'Continúa';
+  const side={left:'a la izquierda',right:'a la derecha','slight left':'ligeramente a la izquierda','slight right':'ligeramente a la derecha','sharp left':'cerrado a la izquierda','sharp right':'cerrado a la derecha',straight:'recto',uturn:'en U'}[m.modifier]||'';
+  const street=name?`por ${name}`:'';
+  if(m.type==='arrive')return ['Has llegado',side&&side!=='recto'?`(${side})`:''].filter(Boolean).join(' ');
+  if(m.type==='roundabout'||m.type==='rotary')return ['Entra a la glorieta',m.exit?`y toma la salida ${m.exit}`:'',street].filter(Boolean).join(' ');
+  const action=m.modifier==='straight'?'Continúa':({turn:'Gira','end of road':'Gira',depart:'Inicia',merge:'Incorpórate',fork:'Mantente','on ramp':'Toma la incorporación','off ramp':'Toma la salida'})[m.type]||'Continúa';
+  return [action,m.type==='depart'?'':side,street].filter(Boolean).join(' ');
 }
 
 data.times={tIda:'',tVuelta:'',wait:'1',...data.times};
@@ -634,7 +644,7 @@ try{const t=JSON.parse(localStorage.getItem(TKEY));if(t&&Array.isArray(t.done))t
 const saveTrip=()=>{try{localStorage.setItem(TKEY,JSON.stringify(trip));if(db)idbPut('trip',trip)}catch{say('No se pudo guardar el avance. Exporta un respaldo.')}};
 $('end').onclick=()=>{
   if($('end').textContent==='Terminar'&&!$('ok').disabled){$('end').textContent='¿Terminar?';return}
-  trip=null;try{localStorage.removeItem(TKEY)}catch{}
+  trip=null;saveTrip();
   last=null;asked++;unfollow();clearRoute();$('fromMe').checked=false;$('pick').hidden=true;$('end').textContent='Terminar';$('ok').onclick=null;
   render();const all=located();if(all.length)map.fitBounds(L.latLngBounds(all.map(x=>[x.lat,x.lng])),{padding:[60,60],maxZoom:16});
   say('Ruta terminada. Puedes iniciar otra.');
@@ -689,7 +699,7 @@ $('cancel').onclick=()=>{stopEdit();say('Sin cambios.')};
 for(const k of ['tiles','attr','osrm','geo','vh','alt','anc','lar'])$(k).value=data.cfg[k];
 $('apply').onclick=()=>{
   for(const k of ['tiles','attr','osrm','geo','vh','alt','anc','lar'])data.cfg[k]=$(k).value.trim();
-  cache.clear();setBase();render();if(persist())say('Configuración guardada.');
+  cache.clear();if(!vectorBase)setBase();render();if(persist())say('Configuración guardada.');
 };
 $('exp').onclick=()=>{
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
@@ -699,9 +709,9 @@ $('imp').onchange=async e=>{
   try{
     const d=JSON.parse(await e.target.files[0].text());
     if(!Array.isArray(d.stops)||!d.stops.every(valid))throw 0;
-    const ids=new Set();d.stops=d.stops.filter(x=>!ids.has(x.id)&&ids.add(x.id));
+    d.stops=fixIds(d.stops);
     try{const old=localStorage.getItem(KEY);if(old)localStorage.setItem(KEY+'-antes',old)}catch{}
-    stopEdit();data.stops=d.stops;Object.assign(data.times,d.times);for(const k in data.times)$(k).value=data.times[k];readFailed=false;last=null;clearRoute();persist();render();say(`Importadas ${d.stops.length} paradas.`);
+    stopEdit();trip=null;saveTrip();asked++;unfollow();$('fromMe').checked=false;$('pick').hidden=true;data.stops=d.stops;Object.assign(data.times,d.times);for(const k in data.times)$(k).value=data.times[k];readFailed=false;last=null;clearRoute();persist();render();say(`Importadas ${d.stops.length} paradas.`);
   }catch{say('Ese archivo no es un respaldo válido.')}
   e.target.value='';
 };
@@ -912,7 +922,7 @@ async function listMapPacks(){
   const out=$('mapPacks');out.textContent='';
   if(!db){out.textContent='La lista se habilitará cuando IndexedDB esté listo.';return}
   try{const tx=db.transaction('mapPacks'),req=tx.objectStore('mapPacks').getAll();req.onsuccess=()=>{
-    const packs=req.result||[];out.textContent=packs.length?packs.map(p=>`${p.createdAt.slice(0,10)} · zoom ${p.minZoom}–${p.maxZoom} · ${p.tiles} teselas · ${p.failed} fallidas${p.cancelled?' · incompleto':''}`).join('\\n'):'No hay zonas registradas.';out.style.whiteSpace='pre-line';
+    const packs=req.result||[];out.textContent=packs.length?packs.map(p=>`${p.createdAt.slice(0,10)} · zoom ${p.minZoom}–${p.maxZoom} · ${p.tiles} teselas · ${p.failed} fallidas${p.cancelled?' · incompleto':''}`).join('\n'):'No hay zonas registradas.';out.style.whiteSpace='pre-line';
   }}catch{out.textContent='No se pudo consultar el almacenamiento.'}
 }
 $('listMaps').onclick=listMapPacks;

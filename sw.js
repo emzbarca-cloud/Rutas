@@ -1,4 +1,4 @@
-const CACHE='rutas-emz-shell-v13';
+const CACHE='rutas-emz-shell-v14';
 const CORE=['./','./index.html','./manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png','./icons/icon-512-maskable.png'];
 const CDN=[
 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',
